@@ -6,7 +6,7 @@ AgentBar is distributed to other people. A mistake here does not earn a warning 
 it gets the accounts of people who trusted us banned. When in doubt, do not ship
 it.
 
-Verification date: 2026-08-28.
+Release verification date: 2026-12-18.
 Quota boundary re-verified on 2026-12-14 for Codex CLI `0.177.4`.
 See [the verification record](#6-re-verification).
 
@@ -33,22 +33,10 @@ AgentBar only speaks JSON-RPC to a local process over stdio.
 
 ## 2. Anthropic — verified position
 
-From <https://code.claude.com/docs/en/legal-and-compliance>, "Authentication and
-credential use":
-
-> OAuth authentication is intended exclusively for purchasers of Claude Free,
-> Pro, Max, Team, and Enterprise subscription plans and is designed to support
-> ordinary use of Claude Code and other native Anthropic applications.
-
-> Developers building products or services that interact with Claude's
-> capabilities, including those using the Agent SDK, should use API key
-> authentication through Claude Console or a supported cloud provider.
-> **Anthropic does not permit third-party developers to offer Claude.ai login or
-> to route requests through Free, Pro, or Max plan credentials on behalf of
-> their users.**
-
-> Anthropic reserves the right to take measures to enforce these restrictions and
-> may do so without prior notice.
+The [Claude Code authentication rules](https://code.claude.com/docs/en/legal-and-compliance)
+reserve subscription sign-in for Anthropic's own flow. Third-party apps may
+neither collect session credentials nor route requests through a user's
+subscription. AgentBar leaves sign-in and all provider access to Claude Code.
 
 Enforcement is real and recent: Anthropic clarified the restriction on
 2026-02-19, and from 2026-04-04 Claude subscriptions stopped covering usage
@@ -263,3 +251,13 @@ identity field or action on the account.
 [Codex App Server](https://learn.chatgpt.com/docs/app-server). A tighter
 timer tolerance preserves the shared five-minute floor and the single
 `account/rateLimits/read` over local stdio. Authentication remains in Codex.
+
+**2026-12-18** — release review for 0.10.0. Checked the
+[Claude Code authentication and naming rules](https://code.claude.com/docs/en/legal-and-compliance),
+[Anthropic Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
+[Usage Policy](https://www.anthropic.com/legal/aup),
+[OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) and
+[Codex App Server reference](https://learn.chatgpt.com/docs/app-server).
+The app receives hooks locally, leaves credentials and trust decisions with
+the user's tools and only reads the reported usage windows. A renewal alert
+never consumes a reset credit. The DMG and ZIP carry the same app.

@@ -19,6 +19,11 @@ Checked [subagent start](https://learn.chatgpt.com/docs/hooks#subagentstart)
 and [stop](https://learn.chatgpt.com/docs/hooks#subagentstop) against a local
 delivery (§2.3). The three generated account response roots still match §3.2.
 
+**Release review on 2026-12-18** covered the [provider terms](tos-boundary.md#6-re-verification)
+and the documented [App Server](https://learn.chatgpt.com/docs/app-server)
+stdio transport and `account/rateLimits/read` method. Hook and schema
+verification dates above remain unchanged.
+
 > **What the 2026-09-02 re-check covered.** The hook events, payload fields,
 > handler semantics, matchers and timeouts AgentBar depends on still hold. The
 > reference pages gained additional lifecycle surface that AgentBar does not
