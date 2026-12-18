@@ -22,6 +22,10 @@ struct QuotaSchedule {
     private var resetAt: Date?
     private var lastRequestedReset: Date?
 
+    init(interval: Duration) {
+        self.interval = interval
+    }
+
     mutating func request(_ trigger: Trigger) {
         if pending == nil { pending = trigger }
     }
