@@ -3,20 +3,31 @@
 Every surface AgentBar renders, the geometry it renders at, the English copy it
 renders, and the domain value each element comes from.
 
-The token set is in [design-system.md](design-system.md); this file is what
-those tokens are assembled into. Together they are meant to be complete enough
-that step 06 makes no visual decisions of its own.
+[The design system](design-system.md) defines colour, spacing, type and motion.
+The r4 section governs the native panel and quota surfaces. References to the
+August 2026 [design brief](design-brief.md) and canvas below explain earlier
+decisions about state, copy and domain mappings.
 
-Derived from the Claude Design canvas against
-[design-brief.md](design-brief.md), 2026-08-18, step 05. The canvas disagrees
-with its own design-system document in several places; each resolution is
-recorded inline under **Deviation**, and the type-scale one — the largest — is in
-[design-system.md](design-system.md#typography). Where the canvas mocks a value
-the domain cannot produce, that is said in place so nobody implements against it.
+---
 
-The canvas itself is not committed. Everything it carries is transcribed here and
-in the token document; nothing in either file cites a path that is not in the
-repository.
+## Soft minimalist target r4
+
+The menu bar, panel, quota notice and quota settings use the following
+behaviour and [r4 tokens](design-system.md#soft-minimalist-target-r4).
+
+| Surface | Accepted native behavior |
+|---|---|
+| Menu bar | The static 18 pt three-node mark reflects the highest urgency in the order Waiting, Failed, Working, Unknown, Idle. Waiting rings the apex, Failed squares it, Working fills the nodes, Unknown uses dashed outlines and Idle uses quiet hollow nodes. Add a count when multiple sessions wait. |
+| Header | Keep the project question prominent even when another session is Working. Show at most one 10 pt Working ring beside the activity text. Rotate its quarter arc in eight discrete steps per second while a Working session exists and the panel is visible. Reduce Motion, closing, full occlusion, display sleep or the last worker stopping returns the cue to a still frame. Use the existing window visibility and workspace screen notifications. Menu bar and rows stay static. |
+| Sessions | Group by project directory, disambiguate equal names and show the full provider name beside its tile. A waiting question wraps on the amber row. Preserve space for a temporarily absent tool on Working rows. Failed, stopped reporting, idle, empty and disconnected retain distinct labels and actions. |
+| Input | A mouse-opened panel preserves editor focus. A keyboard-opened panel receives focus. Up/Down selects rows, Return opens the project directory through its existing default-app action, and Escape, a second status-item click or clicking outside dismisses. Preserve access to the footer below a scrolling list. |
+| Limits | Display the windows supplied by the report. Show a measured zero and draw an empty track. Omit a meter for absent usage. Timestamp cached reads, distinguish failed reads with and without history, and describe a past reset time literally. Keep the Claude Code support explanation reachable. |
+| Quota notices | Use the system notification and existing settings destination. Thresholds refer to percent used, a jump to percentage points over its observed interval, and renewal to a confirmed window change. One notice may group multiple lines. Activation opens Settings at Quota alerts. |
+| Footer | Show integration connectivity and existing setup controls. Caffeine reflects the observed assertion separately from the enabled preference. Keep Settings and Quit available. |
+
+The full native application owns focus, window visibility, accessibility
+preferences and resource limits. Compare its running panel to the approved
+reference with the same fixture and system settings.
 
 ---
 
@@ -87,7 +98,7 @@ Geometry, on an 18 pt menu-bar canvas with **y measured up from the bottom**
 | Link stroke | 0.80 pt, round caps, trimmed to each node's edge |
 | Link coverage | 0.45 **of the state's own coverage**, so links stay subordinate in every state |
 | Failed apex | 4.60 pt square, 1.20 pt corners |
-| Waiting pulse | ring at 1.20 pt stroke, travelling 0.70 → 2.10 of the apex radius |
+| Waiting ring | static 1.20 pt stroke around the filled apex; resting phase from `GlyphFigure` |
 | Node dash | 1.2 on / 1.3 off · link dash 1.3 on / 1.7 off |
 
 The optical bounding box is 12.8 × 12.8 pt — **71 %** of the canvas, deliberately
@@ -111,38 +122,18 @@ withdrawn between macOS releases, a path cannot.
 > even-odd annulus — and not a coloured stroke. Colour lives in the notification
 > attachment, the panel row and the footer indicator. Never in the status item.
 
-### Animation
+### Static status updates
 
-The status item is three cached static images and one cached frame array.
+The 2026-11-11 resource repair supersedes the v2 Waiting pulse. Every state has
+one cached resting image; state/count/description changes update the status item
+immediately, while a duration tick never requires another image assignment.
+No permanent glyph timer runs, including with Reduce Motion off.
 
-| Cycle | Duration | Behaviour |
-|---|---|---|
-| Waiting pulse | 2200 ms, 18 frames at 8 fps | the ring leaves the apex and fades |
-| Working chase | 1500 ms, 12 frames | computed, and **not shipped** |
-
-Four rules, and each one is a defect if broken:
-
-1. **One timer**, invalidated whenever the aggregate state has nothing to
-   animate. Idle, Failed and Unknown are static.
-2. **8 fps**, not 12 and not 60 — enough for a 2.2 s ease, half the wake-ups.
-3. **No timer at all under Reduce Motion.** The resting frame is shown, and
-   `AccessibilityPreferences` is the one place that setting is read.
-4. **The resting frame is frame 0**, so the static image and the animation
-   cannot disagree about what a state looks like.
-
-> **The resting frame is not phase zero, and this matters.** At phase zero the
-> pulse ring is still inside the filled apex, so Waiting draws as a filled
-> triangle — which is *Working*. Reduce Motion, a sleeping timer, an offscreen
-> render and a profiler run all produce that frame, so the cycle is phase-shifted
-> to start at the earliest phase where the ring has cleared the apex. It is
-> searched at build time rather than written down, so moving the curve, the
-> travel or the apex radius moves it too.
-
-**Working does not animate in the menu bar.** Its information is already carried
-by the panel, the working row's hairline and the fact that the user just started
-the agent, and it would run for most of a working day as a permanently moving
-thing in peripheral vision. The chase is computed either way; turning it on is
-`GlyphFigure.animatesWorking` and nothing else.
+Waiting retains the resting ring clear of the filled apex, so it remains
+visually distinct from Working without needing a pulse to reveal that difference.
+Working keeps its filled nodes. Failed, Unknown and Idle retain their own shapes.
+Phase-rendering helpers and legacy duration tokens remain compatible for static
+art and tests; they do not authorize recurring UI work.
 
 **Optional waiting count.** When `StoreSnapshot.waitingSessionCount > 1`, a
 numeral may sit to the right of the glyph, battery-percentage style. Only above
@@ -206,75 +197,23 @@ what a missing re-read costs is a panel frozen at the moment it opened. And the
 closed-panel interval is not the watchdog's: the tightest allowance is fifteen
 *minutes*, so 30–60 s is ample once push exists.
 
-Container: panel radius 18, glass material, 1 pt hairline, contents clipped.
+The panel clips its opaque background and content to a 17 pt radius.
+A 1 pt border defines its edge. AppKit supplies the window shadow.
 
 **Structure, top to bottom:** header → project groups → Limits → footer. The
 onboarding card replaces the project groups entirely; it does not sit above them.
 
 ### Header
 
-**Added in v2.** The panel used to start at the first project group, which left
-it a floating list of rows that could have belonged to anything, and no answer to
-"is anything urgent?" short of reading every row.
+The first line pairs the 20 pt cached status mark with the 18 pt AgentBar title.
+A trailing count appears when sessions exist. A divider sits below the header.
 
-```
-height        41 pt  (11 top / 10 bottom padding + 20 pt of content)
-padding       15 pt sides
-divider       1 pt hairline at the bottom, ColorToken.hairline
-```
-
-Left: the 16 pt three-node figure — drawn as a SwiftUI view rather than a
-template image here, so it *may* carry the state accent — then `AgentBar` in
-`rowTitle`.
-
-Right: the urgency pill, or nothing.
-
-| Condition | Summary | Shape | Colour |
-|---|---|---|---|
-| Any session waiting | `%lld waiting for you` | waiting | `stateWaiting` |
-| Else any failed | `%lld failed` | failed | `stateFailed` |
-| Else | *absent* | — | — |
-
-The pill is 3 pt vertical / 9 pt horizontal padding at radius 7, filled with the
-accent at 0.16 in light and 0.24 in dark, with an inset hairline at accent 0.30
-and a semibold `caption` label. Composed by `PanelHeaderSummary.summarise` —
-ordered rules, first match wins, the same shape as `FooterStatus.summarise`.
-Waiting outranks failed because a waiting agent is blocked on this person *right
-now* and a failed one has already stopped; that is `attentionRank`, not a
-decision the header makes.
-
-**When nothing is waiting and nothing has failed the pill is absent, not
-reassuring.** A permanent `0 waiting` is a thing the eye learns to stop reading,
-which costs it its meaning on the day it matters.
-
-**The height is stated, not derived**, and that is the point of the number: a
-header that grew when the pill appeared would push every row down at the exact
-moment something started waiting — the worst possible moment for the list to move
-under a pointer reaching for it.
-
-Note the division of labour: the **header** says how many need you, the
-**footer** says whether the plumbing is healthy. Neither is derived from the
-other's source, and they never duplicate each other.
-
-### The waiting wash
-
-**Added in v2.** While any session is waiting, the panel takes a warm gradient at
-its **top edge only**: `stateWaiting` at 0.20 (light) / 0.18 (dark) over 72 pt,
-fading to transparent. It sits above the material and below the content, so the
-header and the first rows read through it.
-
-Two rules:
-
-- **It is state, not decoration.** It appears for `waiting` and never for
-  `failed` — a failure is already carried by a row tint and a footer line, and
-  two washes at once would say nothing.
-- **It costs no height.** It is a background, so a session starting to wait must
-  not resize the window. A test asserts that.
-
-It does not replace the row wash: a waiting row still takes its own tint, and the
-top wash is a separate, larger signal about the panel as a whole. Under Reduce
-Transparency the panel is a flat `surface` fill and the wash stays — it is an
-opacity over a fill, not a material effect.
+For a nonempty snapshot the second line shows the most urgent state.
+`PanelHeaderSummary` counts Waiting first, then Failed. Working has a separate
+count and a single [activity ring](design-system.md#motion), so a question can
+remain prominent while another session works. When Working leads, the ring and
+`Working` label alone carry that line. Unknown reads `Stopped reporting`.
+The amber fill is confined to Waiting rows.
 
 ### Project group
 
@@ -283,13 +222,11 @@ border — the divider is enough.
 
 | Element | Value |
 |---|---|
-| Block padding | 12 top / 16 sides / 8 bottom |
-| Header bottom margin | 6 |
-| Folder glyph | 11 × 9, 1.3 pt stroke, `ink400`, corner radii 1 / 3 / 2 / 2 |
-| Glyph → name gap | 6 |
-| Name | Row title (13 / 590), `ink900` — `ProjectRef.name`, the folder name. `PathProjectResolver` falls back to the full path only for a session rooted at `/`, where there is no component to show |
-| Session count | Caption, `ink400`, right-aligned — `1 session` / `N sessions` |
-| Divider between groups | 1 pt, inset 16 each side, 6 above and below |
+| Block padding | 12 pt top, 9 pt sides, 8 pt bottom |
+| Header | At least 17 pt high with 7 pt side insets and a 7 pt bottom gap |
+| Folder glyph | Secondary ink with a 6 pt gap before the name |
+| Name | `ProjectRef.name` in 13 pt semibold, followed by a disambiguating suffix when needed |
+| Divider between groups | Full-width panel line |
 
 Groups are ordered by project name, sessions inside them oldest first. That is
 `StoreSnapshot`'s own ordering and it is deliberate: a list sorted by urgency
@@ -335,62 +272,19 @@ unconditionally and whether or not it is ambiguous.
 
 ### Session row
 
-One row per `Session`. Radius 10, padding 9 vertical / 4 horizontal, badge and
-text column with a 10 pt gap, badge top-aligned.
+One button per `Session` with 9 pt corners and 8 pt insets. Centre the
+25 pt provider tile beside the text column with a 10 pt gap.
 
 | Element | Source | Rendering |
 |---|---|---|
-| Provider badge | `Session.provider` | 26 × 26, radius 7, provider colour and glyph |
-| State shape | `Session.state.kind` | the shape from the state-shape table, 6 pt gap to the label |
-| State label | `Session.state.kind` | Row title — `Working` · `Waiting` · `Idle` · `Failed` · `Unknown` |
-| Subagent pill | `Session.activeSubagentCount` | `+2`, Caption on `fillQuiet`, full pill, 1 / 6 padding, 2 pt after the label. **Only when > 0** |
-| Duration | `Session.timeInState` | Caption, `ink400`, tabular, right end of the top line |
-| Detail line | per state, below | 3 pt under the top line, single line, truncated with an ellipsis |
+| Provider | `Session.provider` | Tile with 7 pt corners and full provider name in 12 pt semibold |
+| State | `Session.state.kind` | State shape and caption, separated by 4 pt |
+| Subagents | `Session.activeSubagentCount` | Outlined count such as `+2` when positive |
+| Duration | `Session.timeInState` | Trailing caption with tabular digits |
+| Detail | Per state below | 3 pt below the top line. Questions wrap. Other details truncate at the tail. |
 
-**Row tint** per the design system: waiting, failed and unknown rows take a
-full-row wash of their accent; working and idle rows take none.
-
-**The working hairline** — added in v2, and the only progress indicator in the
-app. Under a working row's command line:
-
-```
-height     2 pt, radius 2 · margin 7 pt above
-track      ColorToken.meterTrack
-fill       a 40 %-wide sweep, transparent → stateWorking → transparent
-motion     2400 ms, linear (Motion.traverse), indeterminate
-travel     from fully off the left edge to fully off the right
-```
-
-**Deliberately not a spinner.** A spinner claims a duration AgentBar does not
-know; a sweep claims only that something is happening, which is the whole of what
-a hook payload says. There is no percentage available and none is implied. The
-sweep's ends are transparent so it has no edge to catch the eye — an edge would
-read as a boundary between "done" and "not done", which is a claim this cannot
-make.
-
-Under Reduce Motion — and behind a dismissed panel — it renders as a **static
-40 % fill at the left**: not hidden and not frozen mid-sweep, because a working
-row still has to look different from an idle one.
-
-> **It stuttered, and the cause was the shape of the loop rather than its speed.**
-> The first build travelled from the track's left edge to its right on the `cycle`
-> curve, repeating without autoreverse. Both halves are wrong for a loop that
-> wraps. The travel began *inside* the track, so every cycle ended with a
-> 40 %-wide bar appearing out of nothing at the left edge; and ease-in-out spends
-> its slowest moments at both ends of the travel, putting a near-stop on each side
-> of that seam. What the eye saw was pop, crawl, race, crawl, pop. The fix is the
-> two lines above — linear, and off the track at both ends — and the rule behind
-> it is in [design-system.md](design-system.md#motion): `cycle` is for a loop that
-> returns, `traverse` for a loop that wraps.
->
-> The moving sweep and the parked one are also **two views, not one offset with a
-> conditional animation.** A `repeatForever` animation is started by a value
-> *change*, so re-entering the moving state — a user turning Reduce Motion off
-> with the panel open, or the panel coming back on screen — finds a single shared
-> flag already at its end value, fires nothing, and leaves the row with an empty
-> track for as long as it lives. That defect has now been fixed twice from
-> opposite directions; giving the moving bar its own view gives it a fresh state
-> and a fresh `onAppear` every time, so it cannot fail to re-arm.
+Waiting and Failed have distinct row fills. Working, Idle and Unknown use the
+panel background. All rows stay static between changes.
 
 **Inline row actions are not shipped.** The mock draws `Reply` and `Open` inside
 a waiting row. The panel is a status surface — clicking a row already opens the
@@ -399,9 +293,7 @@ session — and with no reply channel possible ([Notifications](#notifications))
 the 340 pt list would hold fewer of them. Revisit only if reaching a waiting
 session turns out to be slow in real use.
 
-**The detail line, per state** — one line, and the typeface is itself a signal:
-**monospace is text a machine produced**, proportional is text AgentBar composed
-or a person wrote.
+Tool calls and errors use 11 pt monospaced text. Prose uses 12 pt system type.
 
 | State | Detail line | Type | From |
 |---|---|---|---|
@@ -502,17 +394,9 @@ can be identified without configuration; otherwise fall through to the default
 handler. When the settings screen lands and can name an editor, the copy becomes
 `Open agentbar-web in Visual Studio Code` and the promise becomes true.
 
-**Hover and focus.** Both composite *over* the state tint; neither replaces it. A
-focused Waiting row must still read as waiting, which is exactly the row a
-keyboard user is most likely to be reaching for.
-
-- Hover: `hoverOverlay` at the row radius — translucent by construction. Not
-  `fillQuiet`, which is opaque in light and would erase a failed row's 7 % wash
-  and punch through the glass with it.
-- Focus: a 2 pt `focusRing` inset on the row bounds, shaped to the 10 pt row
-  radius. That is the macOS system accent, not one of ours — `stateWorking` is
-  the same blue as the Working dot, so using it would put a Working-coloured ring
-  around a focused Waiting row.
+**Hover and focus.** Hover and press use the group fill behind the state tint.
+Focus draws a 2 pt inset `panelFocus` ring following the 9 pt row corners.
+A focused Waiting row keeps its amber background.
 
 **The row's other numbers.** `Session` carries `uptime`, `startedAt` and
 `lastEventAt` as well, and none of them earns a place in a resting row. They go in
@@ -524,32 +408,11 @@ the tooltip and the long accessibility description:
 `Claude Code, Waiting, agentbar-web, 38 seconds, 2 subagents`. The duration is
 spelled out for VoiceOver; `4m 12s` is read as letters.
 
-**Keyboard**: arrow keys move between rows, Return triggers the row action,
-Escape closes the popover.
-
-**How the panel gets to receive those keys.** It cannot, by default: a popover
-shown without activating the app has no key window, so arrow keys go to whatever
-the user was editing. The two requirements — *never steal focus* and *fully
-keyboard-navigable* — are in direct tension, and the resolution is to let the
-input method that opened the panel decide:
-
-| Opened by | Key status |
-|---|---|
-| Clicking the status item | not key. Focus stays in the editor, which is the whole point. There is nothing to navigate with, and nothing was asked for |
-| A keyboard shortcut | key. Reaching for the keyboard *is* the request for keyboard focus |
-
-Escape closes and returns focus wherever it came from. This is a real constraint,
-not a compromise: a panel that took key status on a mouse click would break the
-one rule the product cannot break.
-
-**The shortcut itself is not specified here, and no default is picked.** Nothing
-in the repository registers a global hotkey, there is no dependency that would,
-and the settings screen that should configure it is deferred — choosing a
-system-wide key combination on the user's behalf is not a decision to bury in a
-design document. What step 06 owes is the *capability*: the panel must be able to
-open as key window, with the trigger left as a seam. Until a shortcut exists the
-panel is mouse-only, and the row list is reachable by VoiceOver rather than by
-arrow keys.
+**Keyboard and pointer entry.** A pointer click on the status item keeps the
+editor key. Return on the focused status button and accessibility activation
+request a key panel. The arrow keys move between sessions and scroll the
+selected row into view. Return opens its project directory. Escape dismisses
+the key panel. AgentBar registers no global hotkey.
 
 ### Durations
 
@@ -567,82 +430,29 @@ the same units with a preposition: `resets in 2h 10m`, `resets in 3d`.
 
 ### Limits
 
-Section label `Limits`, then one **group per provider**: Codex's windows, then
-the Claude Code note. Section padding 0 top / 16 sides / 10 bottom, label margin
-8 below, 12 between one provider's group and the next.
+The `Limits` heading shares its line with the reading status and local date
+and time. Show the provider name once above its reported windows. Each row
+has a window name, an optional reset phrase, and a trailing percentage such as
+`34% used`. A static 4 pt rounded meter sits below it.
 
-**Every group is headed by its provider.** A 16 pt provider badge, a 6 pt gap,
-then the provider's `displayName` in Row title / `ink900`; what sits under the
-heading is indented 22 to line up with the heading's text rather than its badge.
-Header to first row, 6.
+- A measured zero shows `0% used` and an empty track.
+- Missing usage omits the percentage and track. Keep any known reset time.
+- A missing reset time omits the phrase. An elapsed time reads `Reset time passed`.
+- An unnamed window reads `Usage`.
+- Without usable history, show `Quota unavailable` or `Quota refresh failed`.
 
-> **Why the heading exists.** Step 11. The section rendered a bare `Weekly` with
-> a bar under it and nothing saying whose week it was — a question the panel
-> simply refused to answer once both providers were installed, and the one that
-> matters most in the case the section exists for: a bar close to full tells you
-> nothing until you know which subscription is nearly spent.
+Fresh results show the local observation time. After staleness, an unavailable
+reading or a refresh failure, retain the previous bars with a stale label, the
+last usable observation time and the applicable status. This uses text rather
+than color to convey freshness. Opening the panel requests one read under the
+shared five-minute minimum. Background readings continue with the panel closed.
+[ADR-0016](../adr/ADR-0016-quota-observations-share-one-cadence.md).
 
-Order is fixed at **Codex, then Claude Code** — the half with numbers first, and
-the note about the other half last, where a note belongs. It is a presentation
-order and deliberately not `Provider.allCases`, which is alphabetical by
-accident.
-
-**Codex** — a **repeating** component. Render one row per window the App Server
-returned: one, two, or more. Never a fixed two-slot layout.
-
-| Element | Value |
-|---|---|
-| Bucket spacing | 10 between buckets |
-| Name | Caption, medium, left — the server's own name, verbatim |
-| Meta | Caption, `ink400`, right — `34% · resets in 2h 10m` |
-| Bar | 4 pt tall, fully rounded, `meterTrack` groove, `meterFill` fill |
-| Bar spacing | 4 under the top line |
-
-Every field is optional and degrades by **omission**, never by a placeholder:
-
-- percent missing → no bar at all, and the meta line becomes a standalone
-  `Resets in 2h 10m`;
-- reset missing → meta is a bare `34%`, with the separator dropped too;
-- name missing → `Usage`;
-- no windows at all → the Codex group is absent, **heading included**. It is not
-  an error and gets no error styling, and a heading over nothing would be a
-  fault report the section is not making.
-
-Readings are taken at launch, when a turn finishes, on a ten-minute interval, and
-**while the panel is open** — the last spaced to a minute and stopping after
-five, because a window left up is not the same thing as a person watching it.
-Every read is the user's own `codex` making a request against their own account,
-so the cadence is a decision rather than a setting:
-[ADR-0011](../adr/ADR-0011-limits-are-read-when-someone-is-looking.md) holds it,
-and none of it tightens without going back through
-[tos-boundary.md](tos-boundary.md).
-
-**Claude Code** — the heading, then one quiet row. The whole group, heading
-included, at 70 % opacity: it is the lowest-emphasis thing in the panel, and a
-full-emphasis heading over a permanent "nothing here" would give the half with
-no numbers more weight than the half with them. A 13 pt `ⓘ` outline glyph, an
-8 pt gap, then Caption in `ink400`:
-
-> Not supported — remaining quota isn't reported
-
-The `ⓘ` reveals one sentence:
-
-> Claude Code provides no supported way to read remaining usage, and AgentBar
-> never contacts Anthropic to find out.
-
-Accessibility label on the glyph: `About Claude Code limits`.
-
-The Claude Code group is the one that never disappears — it has no windows and
-never will, and the note is part of the section rather than a fault — which is
-why *All quiet* still has a Limits section.
-
-No bar, no zero, no error colour, no retry, and **no log line** — this is
-permanent correct behaviour, not a fault (ADR-0002). Present tense throughout;
-nothing in the copy may read as a transient outage. **`Not supported`, never
-`not supported yet`**: there is no version of Claude Code this is waiting for.
-`Unknown` in particular is reserved for session state and must not be reused
-here. The provider's name is carried by the heading and not repeated in the
-sentence under it.
+The `Claude Code · Limits not supported` disclosure remains available even
+when no sessions are running. Its accessible name is `Claude Code limits not
+supported` and its value is `Expanded` or `Collapsed`. Expanding it reveals
+“Claude Code provides no supported way to read remaining usage.” This permanent
+state needs no meter, retry or error treatment.
 
 ### Opening and closing
 
@@ -668,8 +478,9 @@ leaves the panel up, which one more click closes.
 
 ### Footer
 
-Padding 9 vertical / 16 horizontal, 1 pt divider above, install status on the
-left, buttons on the right.
+A divider separates the footer from Limits. The group fill has 5 pt vertical
+padding, 17 pt leading and 11 pt trailing. The status button is disabled when
+setup must stay visible. Caffeine, Settings and Quit remain on the right.
 
 - Indicator in a 6 pt box, 6 pt gap, Caption in `ink400`. The indicator carries
   the **state shape**, not only the colour — a filled circle for healthy, the
@@ -677,12 +488,8 @@ left, buttons on the right.
   in the footer as anywhere else. 6 pt is the bounding box, so the shapes are
   scaled down from their row sizes to fit it: circle 6 pt, triangle 6 × 5, square
   5 pt with 1.5 pt corners.
-- Healthy reads `2 of 2 connected`. **Both numbers are computed from the
-  integrations the app assembly actually registers**, never from the constant 2 —
-  only Claude Code exists today, so the honest reading is `1 of 1 connected` until
-  step 09 lands. A hardcoded denominator would show a permanent `1 of 2` and
-  report an unbuilt feature as a broken install. That is also why rule 6 says
-  "of several": with one integration, rule 1 already covers it.
+- Healthy reads `2 of 2 connected` when both providers are registered and
+  connected. Both counts come from the registered integrations.
 - A problem **replaces** the count rather than appending to it. The footer has
   room for one of the two, and the problem is the actionable half. Several
   conditions can hold at once, so this is ordered and **the first match wins**:
@@ -767,37 +574,18 @@ leaves a user guessing whether it is a button.
 
 ### Empty
 
-The resting state, and it must feel calm rather than broken.
-
-Content padding 44 top / 24 sides / 36 bottom, centred. Two concentric rings —
-40 pt outer, 22 pt inner, both 1.6 pt in `ringQuiet` — 16 pt above the text.
-
-> **All quiet**
-> No sessions are running
-
-Then the ordinary footer, and the Limits section as always — the Claude Code
-caveat row is permanent, so Limits never disappears entirely.
+Centre a static 25 pt Idle mark above `All quiet` and `No sessions are running`.
+Use 4 pt gaps and 20 pt vertical padding. Limits and the footer remain visible.
 
 ### Many sessions
 
-Rows scroll: a `ScrollView` capped at **340 pt**, with a 36 pt fade at the bottom
-edge hinting at more below. The footer never scrolls.
-
-It has to be a real **mask**, not an overlay:
-`.mask(LinearGradient(colors: [.black, .clear], …))` plus
-`.allowsHitTesting(false)`. An overlay would need a colour to fade *to*, and on
-glass there is none — fading to an opaque neutral would band against the material,
-the same mistake `hoverOverlay` exists to avoid. The canvas's `pointer-events`
-is a CSS artefact of the mock.
-
-> **Deviation.** The canvas mock caps at 280; its screens document says ~340 in
-> prose. The prose wins — 340 shows one more group without making the panel
-> unwieldy.
+Only the session list scrolls. Its height is capped at **340 pt**. Moving
+keyboard focus scrolls the selected session into view. Limits and the footer
+remain outside the scroll view.
 
 ### Unknown session
 
-An ordinary row, dashed-ring shape, unknown tint, and a prose detail line rather
-than a bare duration:
+The dashed ring and a separate line of text identify an Unknown session.
 
 > Stopped reporting · last seen 18m ago
 
@@ -823,13 +611,9 @@ order — the first matching rule wins:
    These are the states where "nothing is running" would be a lie.
 3. **The snapshot is empty and every integration is `installed`** → *All quiet*.
 
-Neither half of that decision is in `StoreSnapshot`: `isEmpty` answers only the
-first clause, and the rest lives in each provider's install report, which is disk
-I/O and is called by nothing in the app today. That is a step 06 obligation — see
-[Obligations](#step-06--menu-bar-ui).
-
-The footer status is itself a button: pressing it opens this same card in place,
-so the surface is reachable at any time and not only on first run.
+`PanelModel` combines the store snapshot with each provider's install report.
+The footer status button toggles the integration card in place unless setup is
+mandatory. In that case the card stays visible and the button has no toggle hint.
 
 Card padding 20 top / 18 sides / 6 bottom.
 
@@ -1007,7 +791,7 @@ the panel", and only in the second branch does `PanelContent` apply. Folding it
 in would have made a tested pure function depend on a persisted flag.
 
 > **The status item is not made to lie.** The design asks for the menu-bar glyph
-> to come alive on the last step. A status item pulsing *waiting* while nothing
+> to come alive on the last step. A status item showing *Waiting* while nothing
 > is waiting would be the app's first act being false, so the live figure is
 > drawn inside the card instead — the highlight already does the pointing.
 
@@ -1202,18 +986,19 @@ applies pre-emptively to any future buttons.
 Four files in the bundle root serve five verbs and are the defaults the matrix
 ships with. Approval reuses `AgentBar Waiting.aiff` by default but remains a
 separate matrix row, so the user can choose another sound for it without changing
-Waiting. A fifth authored file is not part of this stage.
+Waiting. The three quota alerts share a fifth sound, with two wooden taps a whole tone apart. Each has an independent sound selection.
 
-| File | Interval | Length | Verb |
+| File | Interval | Length | Default use |
 |---|---|---|---|
 | `AgentBar Question.aiff` | D4 → G4, a fourth **up** | 560 ms | Question — a question rises |
 | `AgentBar Waiting.aiff` | G4 → E4, a minor third down | 509 ms | Waiting |
 | `AgentBar Finished.aiff` | G4 → C4 with a sub C3 | 718 ms | Finished — a resolution, and the only one with weight under it |
 | `AgentBar Failed.aiff` | C4 → A♭3 | 450 ms | Failed |
+| `AgentBar Quota.aiff` | E4 → D4 | 524 ms | Threshold, jump, window renewal |
 
-48 kHz, 24-bit, mono, Linear PCM, peak −3 dBFS, and the four sit within 0.4 dB
+All five are 48 kHz, 24-bit, mono Linear PCM. The four session sounds peak at −3 dBFS and sit within 0.4 dB
 of each other in RMS so no one event is louder than the rest by accident. Under
-1.1 % of each one's energy lives in the 2–5 kHz band the ear is sharpest in,
+1.1 % of each session sound’s energy lives in the 2–5 kHz band the ear is sharpest in,
 which is what keeps a notification that fires twenty times a day from becoming
 the reason the feature gets turned off.
 
@@ -1237,7 +1022,7 @@ prove.
 ## The app icon
 
 A network of three agent nodes: two calm ones at the base, one at the apex inside
-a soft pulse ring — the one that needs you. It reads as *connected agents* and as
+a static attention ring — the one that needs you. It reads as *connected agents* and as
 *monitoring* at once, which is the product in one glyph. Original work; no
 third-party brand asset is used or referenced.
 
@@ -1268,6 +1053,30 @@ mark. It was drawn standalone for legibility at 16 pt monochrome, and it carries
 state, which the app icon never does.
 
 ---
+
+### Quota alerts
+
+The title is `Codex quota`. The body names the affected window and reports its
+current usage at a configured threshold, a measured increase in percentage
+points over an observed interval, or renewal of that window. A renewal only
+describes the metered window. It makes no claim about permission to use Codex.
+A click opens **Settings → Quota alerts**.
+
+The defaults are 80% and 90% used, and a 10-point increase within 15 minutes.
+At launch a reading above both thresholds produces one current warning at 90%.
+An edited threshold takes effect on the next fresh reading. Each covered level
+stays quiet through a recrossing until that window renews. A reset requires
+comparable readings either side of the previous deadline, a compatible later
+boundary and lower observed usage. Changed clocks, incompatible readings and
+offline gaps seed a new baseline. A jump has one cooldown per window equal to
+its lookback. When several events coincide, one banner collects their details.
+Sound selection follows threshold, renewal, then jump priority.
+
+Each alert initially plays **AgentBar Quota**, a 524 ms E4–D4 motif played with the same wooden sound as Question and Waiting.
+Each of the three alerts has an independent switch, sound picker and test.
+Numeric controls accept two ordered percentages from 1–100, a jump of 2–100
+points and an interval of 5–30 minutes. Test feedback distinguishes successful
+submission, disabled delivery, missing permission and a refusal by macOS.
 
 ## Settings window
 
@@ -1639,7 +1448,7 @@ representation. Everything `AgentBarCore`, `AgentBarIngest` and
 | `SessionState.waitingInput` | triangle row, waiting wash |
 | `SessionState.waitingPermission(_)` | the same waiting row and wash, because the action remains in the provider. Its distinction appears in the Approval notification label, shield and optional safe summary; there is no Approve/Deny affordance |
 | `SessionState.failed(reason:)` | rounded-square row, failed wash, reason in the detail line |
-| `SessionState.unknown` | dashed-ring row, unknown wash, silence in the detail line |
+| `SessionState.unknown` | dashed-ring row, silence in the detail line |
 | `SessionStateKind` | the five row shapes, the five status glyphs, the notification verbs |
 | `attentionRank` | status-item priority, unchanged |
 

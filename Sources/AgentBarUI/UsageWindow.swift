@@ -84,19 +84,65 @@ nonisolated public struct UsageWindow: Sendable, Hashable {
     /// `34% · resets in 2h 10m`, with the separator dropped when only one half
     /// is present, and the whole line absent when neither is.
     public func meta(now: Date) -> String? {
-        var parts: [String] = []
-        if let fractionUsed {
-            let percent = Int((max(0, min(1, fractionUsed)) * 100).rounded())
-            parts.append("\(percent)%")
+        let percentage = usedPercent.map { "\($0)%" }
+        let reset = resetPhrase(now: now)
+        if let percentage, let reset { return percentage + DesignTokens.separator + reset }
+        return percentage ?? reset?.capitalisedFirst
+    }
+
+    var usedPercent: Int? {
+        guard let fractionUsed, fractionUsed.isFinite else { return nil }
+        return Int((max(0, min(1, fractionUsed)) * 100).rounded())
+    }
+
+    func resetPhrase(now: Date) -> String? {
+        guard let resetsAt else { return nil }
+        let remaining = resetsAt.timeIntervalSince(now)
+        return remaining > 0
+            ? DurationText.resets(in: .seconds(remaining))
+            : String(localized: "reset time passed", comment: "Waiting for a new limit reading")
+    }
+}
+
+/// Display state and the last usable windows, projected by the app assembly.
+nonisolated public struct UsageReport: Sendable, Hashable {
+    public enum Status: Sendable, Hashable {
+        case fresh
+        case stale
+        case unavailable
+        case failed
+    }
+
+    public let provider: Provider
+    public let status: Status
+    public let takenAt: Date?
+    public let windows: [UsageWindow]
+
+    public init(provider: Provider, status: Status, takenAt: Date?, windows: [UsageWindow]) {
+        self.provider = provider
+        self.status = status
+        self.takenAt = takenAt
+        self.windows = windows
+    }
+
+    var statusText: String? {
+        let timestamp = takenAt?.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+        switch (status, timestamp) {
+        case (.fresh, let timestamp?):
+            return String(localized: "Updated \(timestamp)", comment: "Latest quota reading")
+        case (.fresh, nil):
+            return nil
+        case (.stale, let timestamp?):
+            return String(localized: "Stale · \(timestamp)", comment: "Cached quota reading")
+        case (.unavailable, let timestamp?):
+            return String(localized: "Stale · \(timestamp) · Quota unavailable")
+        case (.failed, let timestamp?):
+            return String(localized: "Stale · \(timestamp) · Refresh failed")
+        case (.stale, nil), (.unavailable, nil):
+            return String(localized: "Quota unavailable")
+        case (.failed, nil):
+            return String(localized: "Quota refresh failed")
         }
-        if let resetsAt {
-            let remaining = Duration.seconds(max(0, resetsAt.timeIntervalSince(now)))
-            // Capitalised when it stands alone, because then it starts the line.
-            let phrase = DurationText.resets(in: remaining)
-            parts.append(parts.isEmpty ? phrase.capitalisedFirst : phrase)
-        }
-        guard !parts.isEmpty else { return nil }
-        return parts.joined(separator: DesignTokens.separator)
     }
 }
 

@@ -2,10 +2,12 @@ import Foundation
 
 /// A tool call that has started and not yet been seen to finish.
 struct OpenToolCall: Sendable, Hashable {
-    /// Absent when the provider does not identify tool calls — Codex documents
-    /// no equivalent of `tool_use_id`.
+    /// Optional so a missing identifier degrades to name matching.
     let id: ToolUseID?
     let tool: ToolRef?
+    /// Only a call known to belong to the main thread can be superseded by
+    /// its next prompt. A subagent can still be running in the background.
+    let mainTurnId: TurnID?
 }
 
 /// The store's mutable view of one session.
@@ -84,6 +86,19 @@ struct SessionRecord: Sendable {
         stateChangedAtInstant = lastInformedAt
     }
 
+    /// A declined request can leave both the tool finish and the turn finish
+    /// missing. Carrying the abandoned call forward would show it in the next
+    /// turn and give an otherwise silent session the long tool timeout.
+    mutating func startTurn(_ event: AgentEvent) {
+        if event.agent == .main, let turn = event.turnId, !turn.value.isEmpty {
+            openTools.removeAll { call in
+                guard let previous = call.mainTurnId else { return false }
+                return !previous.value.isEmpty && previous != turn
+            }
+        }
+        enter(.working)
+    }
+
     /// A turn boundary closes everything it opened. Doing this explicitly means
     /// a missed `PostToolUse` or `SubagentStop` costs one stale counter rather
     /// than a session that is permanently running four subagents.
@@ -93,9 +108,11 @@ struct SessionRecord: Sendable {
         enter(.idle)
     }
 
-    mutating func openTool(id: ToolUseID?, tool: ToolRef?) {
-        if let id, openTools.contains(where: { $0.id == id }) { return }
-        openTools.append(OpenToolCall(id: id, tool: tool))
+    mutating func openTool(_ event: AgentEvent) {
+        if let id = event.toolUseId, openTools.contains(where: { $0.id == id }) { return }
+        let mainTurnId = event.agent == .main ? event.turnId : nil
+        openTools.append(
+            OpenToolCall(id: event.toolUseId, tool: event.tool, mainTurnId: mainTurnId))
         if openTools.count > SessionRecord.openToolLimit { openTools.removeFirst() }
     }
 

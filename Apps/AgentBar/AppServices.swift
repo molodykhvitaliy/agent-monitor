@@ -14,11 +14,7 @@ final class AppServices: PanelServices {
     private let store: SessionStore
     private let integrations: [any ProviderIntegration]
     private let caffeineBridge: CaffeineBridge
-    /// Optional for the render proof and for any assembly that wants a panel
-    /// without a quota service, not because the app ever passes `nil` — it
-    /// always supplies one. A service that finds nothing and an absent service
-    /// look identical to the panel, deliberately: both mean the section has no
-    /// Codex half, and neither is an error.
+    /// Optional for assemblies without quota, such as native render proofs.
     private let quota: QuotaService?
 
     init(
@@ -66,24 +62,13 @@ final class AppServices: PanelServices {
         return await integration.perform(action)
     }
 
-    /// The panel is open and somebody is looking at the bars.
-    ///
-    /// `QuotaService` decides whether that is worth a reading; this only carries
-    /// the fact across the seam, and returns without waiting for one.
     func requestUsageRefresh() {
-        quota?.userIsWatching()
+        Task { [quota] in await quota?.panelOpened() }
     }
 
-    /// The last reading Codex gave, named for the panel.
-    ///
-    /// A property read behind an actor hop, never a fetch: the service refreshes
-    /// on its own schedule, and a panel that opened a child process to fill its
-    /// Limits section would take a second and a half to appear. An empty result
-    /// is not an error and gets no error styling — the Claude Code caveat row is
-    /// the permanent half of the section either way.
-    func usageWindows() async -> [UsageWindow] {
-        guard let quota else { return [] }
-        return CodexQuota.usageWindows(from: await quota.windows())
+    func usageReport() async -> UsageReport? {
+        guard let quota else { return nil }
+        return CodexQuota.usageReport(from: await quota.snapshot())
     }
 
     // MARK: - Caffeine

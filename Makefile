@@ -99,7 +99,7 @@ verify-bundle: build ## Assert the built app bundle has the layout later steps d
 	     | grep -qx true; then \
 	  echo "error: LSUIElement is not true — the app would take a Dock icon" >&2; exit 1; \
 	fi; \
-	for sound in Question Waiting Finished Failed; do \
+	for sound in Question Waiting Finished Failed Quota; do \
 	  if [ ! -f "$$app/Contents/Resources/AgentBar $$sound.aiff" ]; then \
 	    echo "error: 'AgentBar $$sound.aiff' is not at the top of Contents/Resources" >&2; \
 	    echo "  UNNotificationSound looks only in the bundle root and ~/Library/Sounds," >&2; \
@@ -126,7 +126,7 @@ verify-bundle: build ## Assert the built app bundle has the layout later steps d
 	    exit 1; \
 	  fi; \
 	done; \
-	echo "bundle ok: helper at Contents/MacOS/agentbar-helper, LSUIElement = true, 4 sounds, layered icon"
+	echo "bundle ok: helper at Contents/MacOS/agentbar-helper, LSUIElement = true, 5 sounds, layered icon"
 
 # The two targets a person installing AgentBar actually runs. Both delegate to a
 # script rather than doing the work here, because `.github/workflows/release.yml`
@@ -134,8 +134,8 @@ verify-bundle: build ## Assert the built app bundle has the layout later steps d
 # to be the same artifact, and two implementations that must agree is the
 # situation this Makefile avoids everywhere else.
 .PHONY: release
-release: ## Build a Release bundle into dist/ and package it for distribution
-	@./scripts/build-release.sh
+release: ## Build the Release app, DMG, ZIP and SHA-256 files in dist/
+	@./scripts/build-release.sh --dmg
 
 .PHONY: install
 install: ## Build a Release bundle and install it to /Applications

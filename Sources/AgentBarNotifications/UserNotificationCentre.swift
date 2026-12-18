@@ -180,10 +180,15 @@ public final class NotificationDelegate: NSObject, UNUserNotificationCenterDeleg
         subsystem: "com.molodykhvitalii.AgentBar", category: "notifications")
 
     /// Called when the user opens a notification, so the app can show the panel.
-    private let onOpen: @Sendable @MainActor (String) -> Void
+    public enum Destination: Sendable { case panel, quota }
+    private let onOpen: @Sendable @MainActor (Destination, String) -> Void
 
-    public init(onOpen: @escaping @Sendable @MainActor (String) -> Void) {
-        self.onOpen = onOpen
+    public convenience init(onOpen: @escaping @Sendable @MainActor (String) -> Void) {
+        self.init(onOpenDestination: { _, identifier in onOpen(identifier) })
+    }
+
+    public init(onOpenDestination: @escaping @Sendable @MainActor (Destination, String) -> Void) {
+        onOpen = onOpenDestination
         super.init()
     }
 
@@ -208,11 +213,14 @@ public final class NotificationDelegate: NSObject, UNUserNotificationCenterDeleg
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let action = response.actionIdentifier
+        let category = response.notification.request.content.categoryIdentifier
         let identifier = response.notification.request.identifier
         switch action {
         case UNNotificationDefaultActionIdentifier:
             let onOpen = self.onOpen
-            Task { @MainActor in onOpen(identifier) }
+            Task { @MainActor in
+                onOpen(category == NotificationRouter.quotaCategory ? .quota : .panel, identifier)
+            }
         case UNNotificationDismissActionIdentifier:
             break
         default:

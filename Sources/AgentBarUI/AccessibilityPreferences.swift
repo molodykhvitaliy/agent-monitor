@@ -47,6 +47,13 @@ public final class AccessibilityPreferences {
         }
     }
 
+    /// Local render/preview values without observing or changing OS settings.
+    init(reduceTransparency: Bool, increaseContrast: Bool, reduceMotion: Bool) {
+        self.reduceTransparency = reduceTransparency
+        self.increaseContrast = increaseContrast
+        self.reduceMotion = reduceMotion
+    }
+
     /// Re-reads all three. Exposed so a test can drive the same path the
     /// notification does without posting a system notification.
     public func reread() {
@@ -58,6 +65,9 @@ public final class AccessibilityPreferences {
 
     /// Secondary text is promoted to primary under Increase Contrast. The
     /// design system's rule, in one place so no view has to remember it.
+    var panelSecondary: ColorToken { increaseContrast ? .panelInk : .panelSecondary }
+    var panelLine: ColorToken { increaseContrast ? .panelInk : .panelLine }
+
     public var secondaryInk: ColorToken { increaseContrast ? .ink900 : .ink600 }
 
     /// 1 pt normally; thicker when contrast is asked for.
@@ -96,13 +106,9 @@ public final class AccessibilityPreferences {
         reduceMotion ? 0 : Double(index) * step.seconds
     }
 
-    /// Whether a repeating indicator should run **at all**.
-    ///
-    /// Not "should it be slower": a cyclical animation under Reduce Motion is
-    /// stopped, not softened, and every indicator that reads this owes a static
-    /// appearance that is still visibly different from its resting state. A
-    /// working row must not look idle merely because nothing is moving.
-    public var runsCyclicalMotion: Bool { !reduceMotion }
+    /// Decorative cycles stay static, including when Reduce Motion is off.
+    /// State shapes and labels carry meaning without a permanent render loop.
+    public var runsCyclicalMotion: Bool { false }
 }
 
 extension EnvironmentValues {

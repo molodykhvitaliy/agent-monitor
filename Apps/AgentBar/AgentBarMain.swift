@@ -51,7 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Codex's limits. Built here for the same reason the caffeine controller
     /// is: it owns the only thing in the process that spawns a child, and one
     /// owner is what makes "no process outlives the app" a guarantee.
-    let quota = QuotaService(clientVersion: AppDelegate.marketingVersion)
+    var quotaPolicy = QuotaAlertPolicy()
+    lazy var quota = QuotaService(
+        clientVersion: AppDelegate.marketingVersion,
+        onObservation: { [weak self] observation in
+            Task { @MainActor [weak self] in await self?.observeQuota(observation) }
+        })
     /// Whether macOS starts AgentBar at login. Built here rather than inside the
     /// settings bridge because the uninstaller unregisters the very same
     /// registration the toggle shows, and two instances would disagree about it
@@ -70,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set when the system wakes, so a night's sleep does not leave the panel
     /// showing rows the watchdog has already given up on.
     private var wakeObserver: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
+    private var sleepStartedAt: MonotonicInstant?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // LSUIElement in Info.plist already selects accessory activation. This
@@ -96,12 +103,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// > clock, and the power assertion is reconsidered no sooner. One
     /// > notification closes both.
     private func observeWake() {
-        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        let center = NSWorkspace.shared.notificationCenter
+        sleepObserver = center.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sleepStartedAt = SystemTimeSource().now
+            }
+        }
+        wakeObserver = center.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 Self.logger.info("system woke — sweeping")
+                let sleep = self.sleepStartedAt ?? SystemTimeSource().now
+                self.sleepStartedAt = nil
+                Task { [quota = self.quota] in await quota.systemDidWake(since: sleep) }
                 self.menuBar?.systemDidWake()
                 // The lease may well have expired while the Mac was asleep, and
                 // an agent that was working before it slept is working now.
@@ -159,6 +177,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+            self.sleepObserver = nil
+        }
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
             self.wakeObserver = nil
@@ -174,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // two things that need nobody's cooperation — `AppServerExchange` ends
         // its transport on every path including cancellation, and a child whose
         // stdin closes because the app died exits on its own within 2.7 s
-        // (ADR-0009). Stopping the ticker just saves a pointless last reading.
+        // (ADR-0009). Stopping the scheduler saves a pointless last reading.
         Task { [quota] in await quota.stop() }
         menuBar?.stop()
         menuBar = nil
@@ -204,18 +226,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             frontmost: WorkspaceFrontmostApplication())
         notifications = router
 
-        // Opening a notification shows the panel. The menu bar does not exist
-        // yet, hence the deferred lookup rather than a captured reference.
-        //
-        // The identifier is the session the banner was about. The panel has no
-        // way to scroll to or select one row, so it is logged rather than acted
-        // on — the panel shows every session and the user is already looking at
-        // the project the banner named.
-        let delegate = NotificationDelegate { [weak self] session in
-            Self.logger.notice(
-                "notification opened for session \(session, privacy: .public)")
-            self?.menuBar?.revealPanel()
-        }
+        let delegate = NotificationDelegate(onOpenDestination: { [weak self] destination, _ in
+            switch destination {
+            case .quota: self?.menuBar?.showSettings(section: .quota)
+            case .panel: self?.menuBar?.revealPanel()
+            }
+        })
         notificationDelegate = delegate
         centre.installDelegate(delegate)
 

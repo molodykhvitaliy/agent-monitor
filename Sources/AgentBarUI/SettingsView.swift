@@ -103,6 +103,7 @@ public struct SettingsView: View {
             permissionSection
             previewSection
             eventsSection
+            quotaSection
             quietHoursSection
             focusSection
             soundsSection

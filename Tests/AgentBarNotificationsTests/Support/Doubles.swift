@@ -12,6 +12,7 @@ final class RecordingPresenter: NotificationPresenting {
     var status: NotificationAuthorization
     /// Set to make `post` report a failure, as a real centre can.
     var failure: String?
+    var beforePost: ((PreparedNotification) async -> Void)?
 
     init(status: NotificationAuthorization = .authorized) {
         self.status = status
@@ -29,6 +30,7 @@ final class RecordingPresenter: NotificationPresenting {
     }
 
     func post(_ notification: PreparedNotification) async -> String? {
+        await beforePost?(notification)
         posted.append(notification)
         return failure
     }

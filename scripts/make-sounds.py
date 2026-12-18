@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install AgentBar's four notification sounds from the authored pack.
+"""Install AgentBar's notification sounds from the authored pack.
 
     scripts/make-sounds.py [pack-directory]
 
@@ -48,6 +48,7 @@ VOICES = (
     ("permission", "AgentBar Waiting", "G4 → E4, a minor third down"),
     ("done", "AgentBar Finished", "G4 → C4 with a sub C3 — a resolution"),
     ("error", "AgentBar Failed", "C4 → A♭3"),
+    ("quota", "AgentBar Quota", "E4 → D4, two wooden taps a whole tone apart"),
 )
 
 #: Big-endian signed 24-bit at 48 kHz. Not a taste decision: it is the encoding
@@ -104,7 +105,7 @@ def main() -> int:
     sources = {name: pack / "core" / f"{name}.wav" for name, _, _ in VOICES}
     missing = [str(path) for path in sources.values() if not path.is_file()]
     if missing:
-        # Refusing beats writing three of four: a half-installed set is a set
+        # Check every input before writing: a half-installed set is a set
         # whose sounds no longer belong to each other, and nothing downstream
         # would say so.
         print("error: the authored pack is not where this script looked", file=sys.stderr)

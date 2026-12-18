@@ -37,6 +37,11 @@ public protocol AppServerTransport: Sendable {
     /// on every path — success, failure, timeout and cancellation — which is
     /// what makes "the child is never leaked" a property rather than a hope.
     func end()
+
+    /// Waits for any actual child to exit after startup has settled and
+    /// `end()` has requested teardown. Cancellation does not release the
+    /// caller's child slot before this completes.
+    func waitUntilExited() async
 }
 
 /// Why an exchange did not produce an answer.

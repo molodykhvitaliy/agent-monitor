@@ -174,7 +174,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
     /// A second press focuses the window that already exists rather than opening
     /// another: `LSUIElement` means there is no Window menu to find a lost one
     /// in.
-    public func show() {
+    public func show(section: SettingsSection? = nil) {
         if let window {
             // Re-measured on every showing, not only on the first: the window
             // outlives the display it was sized against, and a Mac undocked
@@ -190,6 +190,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             startWatchingForActivation()
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
+            if let section { model.show(section) }
             Task { await model.refresh() }
             return
         }
@@ -218,6 +219,11 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        if let section {
+            // The grouped form registers its scroll anchors during the first layout.
+            window.contentView?.layoutSubtreeIfNeeded()
+            model.show(section)
+        }
         startWatchingForActivation()
     }
 

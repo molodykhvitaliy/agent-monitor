@@ -175,7 +175,10 @@ struct RouterTests {
         await router(presenter: presenter).start()
         #expect(
             Set(presenter.registeredCategories)
-                == Set(NotificationEvent.allCases.map(\.categoryIdentifier)))
+                == Set(
+                    NotificationEvent.allCases.map(\.categoryIdentifier) + [
+                        NotificationRouter.quotaCategory
+                    ]))
     }
 
     /// A misconfigured sound must not also cost the user the notification's

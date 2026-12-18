@@ -116,10 +116,9 @@ extension AppDelegate {
             // A Codex event can only come from a hook Codex actually ran, which
             // is the proof of trust that `config.toml` can only hint at.
             if changes.contains(where: { $0.provider == .codex }) { codex?.noteDelivery() }
-            // A Codex turn ending is the moment the quota has just moved, and
-            // the one moment worth reading it outside the interval. Throttled
-            // inside the service, so a burst of endings is one reading.
-            if changes.contains(where: Self.endsACodexTurn) { quota.turnFinished() }
+            if changes.contains(where: Self.endsACodexTurn) {
+                Task { await quota.turnFinished() }
+            }
         }
     }
 

@@ -29,7 +29,7 @@ final class NotificationSettingsBridge: SettingsServices {
     let providers: [Provider]
     let launchAtLogin: LaunchAtLogin
 
-    private let router: NotificationRouter
+    let router: NotificationRouter
     private let preview = SoundPreview()
     let caffeineBridge: CaffeineBridge
     /// The uninstaller behind the settings window's last section. Optional for
@@ -78,7 +78,7 @@ final class NotificationSettingsBridge: SettingsServices {
                     problem: catalogue.problem(with: preference.sound)?.description)
             }
         }
-        return NotificationPreferences(
+        var result = NotificationPreferences(
             isEnabled: settings.isEnabled,
             cells: cells,
             quietHoursEnabled: settings.quietHours.isEnabled,
@@ -88,6 +88,14 @@ final class NotificationSettingsBridge: SettingsServices {
             focusApplications: settings.focusSuppression.applications.map {
                 FocusApplication(bundleIdentifier: $0.bundleIdentifier, name: $0.name)
             })
+        result.quotaRules = settings.quota.rules
+        for kind in QuotaAlertKind.allCases {
+            let item = settings.quota[kind]
+            result.quotaCells[kind] = QuotaAlertCell(
+                isEnabled: item.isEnabled, soundID: Self.soundID(for: item.sound),
+                problem: catalogue.problem(with: item.sound)?.description)
+        }
+        return result
     }
 
     /// Folds the window's whole value back into the router's.
@@ -116,6 +124,11 @@ final class NotificationSettingsBridge: SettingsServices {
             applications: preferences.focusApplications.map {
                 SuppressingApplication(bundleIdentifier: $0.bundleIdentifier, name: $0.name)
             })
+        if preferences.quotaRules.isValid { settings.quota.rules = preferences.quotaRules }
+        for (kind, cell) in preferences.quotaCells {
+            settings.quota[kind].isEnabled = cell.isEnabled
+            settings.quota[kind].sound = Self.selection(for: cell.soundID)
+        }
         router.update(settings)
     }
 
@@ -225,42 +238,6 @@ final class NotificationSettingsBridge: SettingsServices {
 
     /// Runs the test and turns its outcome into the sentence the window shows.
     ///
-    /// The one surface whose purpose is proving that notifications arrive, so
-    /// every path that sends nothing says so. Reporting success here when the
-    /// app is not authorised would leave a user in the documented recovery flow
-    /// of `platform-integration.md` §6.3 being told the thing they cannot see
-    /// is working.
-    func sendTestNotifications(for provider: Provider) async -> TestNotificationResult {
-        switch await router.sendTestNotifications(for: provider) {
-        case .sent(let count):
-            TestNotificationResult(
-                text: String(
-                    localized: "Sent \(count) test notifications",
-                    comment: "Result of the settings window's test button"),
-                isFault: false)
-        case .notificationsOff:
-            TestNotificationResult(
-                text: String(
-                    localized: "Nothing sent — notifications are turned off",
-                    comment: "Result of the settings window's test button"),
-                isFault: true)
-        case .notAuthorised:
-            TestNotificationResult(
-                text: String(
-                    localized: "Nothing sent — macOS has not authorised AgentBar",
-                    comment: "Result of the settings window's test button"),
-                isFault: true)
-        case .everyEventDisabled:
-            TestNotificationResult(
-                text: String(
-                    localized: "Nothing sent — every event is turned off for this provider",
-                    comment: "Result of the settings window's test button"),
-                isFault: true)
-        case .failed(let reason):
-            TestNotificationResult(text: reason, isFault: true)
-        }
-    }
-
     // MARK: - Translation
 
     private static func event(for verb: NotificationVerb) -> NotificationEvent {

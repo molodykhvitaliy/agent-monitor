@@ -28,7 +28,7 @@ nonisolated public enum DesignTokens {
         public static let iconButton: CGFloat = 6
         public static let compactButton: CGFloat = 7
         public static let button: CGFloat = 8
-        public static let row: CGFloat = 10
+        public static let row: CGFloat = 9
         public static let card: CGFloat = 12
         public static let panel: CGFloat = 18
     }
@@ -45,29 +45,28 @@ nonisolated public enum DesignTokens {
     /// glass there is no colour to fade to.
     public static let listFadeHeight: CGFloat = 36
 
-    /// The panel's header: the mark, the name, and the one question a glance is
-    /// asking.
-    ///
-    /// The height is stated rather than derived. A header whose height follows
-    /// its content is a header that changes height when the pill appears, which
-    /// moves every row under the pointer at the moment something started
-    /// waiting — the worst possible moment for the list to jump.
     public enum Header {
-        public static let contentHeight: CGFloat = 20
-        public static let topPadding: CGFloat = 11
-        public static let bottomPadding: CGFloat = 10
-        public static let sidePadding: CGFloat = 15
-        /// Including the hairline beneath it.
-        public static let height: CGFloat = contentHeight + topPadding + bottomPadding
-        public static let glyphSize: CGFloat = 16
+        public static let topPadding: CGFloat = 16
+        public static let bottomPadding: CGFloat = 13
+        public static let sidePadding: CGFloat = 17
+        public static let glyphSize: CGFloat = 20
         public static let glyphGap: CGFloat = 8
-        /// The urgency pill.
+
+        @available(*, deprecated, message: "Legacy single-line panel header")
+        public static let contentHeight: CGFloat = 20
+        @available(*, deprecated, message: "Legacy single-line panel header")
+        public static let height: CGFloat = 41
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillVerticalPadding: CGFloat = 3
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillHorizontalPadding: CGFloat = 9
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillShapeGap: CGFloat = 5
-        /// The pill's fill and its inset hairline, as opacities on the accent.
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillFillLight: Double = 0.16
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillFillDark: Double = 0.24
+        @available(*, deprecated, message: "Legacy single-line panel header")
         public static let pillStroke: Double = 0.30
     }
 
@@ -140,15 +139,15 @@ nonisolated public enum DesignTokens {
     }
 
     public enum Row {
-        public static let verticalPadding: CGFloat = 9
-        public static let horizontalPadding: CGFloat = 4
+        public static let verticalPadding: CGFloat = 8
+        public static let horizontalPadding: CGFloat = 8
         /// Provider badge to the text column.
         public static let badgeGap: CGFloat = 10
         /// State shape to its label.
         public static let shapeGap: CGFloat = 6
         /// Top line to the detail line.
         public static let detailGap: CGFloat = 3
-        public static let badgeSize: CGFloat = 26
+        public static let badgeSize: CGFloat = 25
         public static let badgeRadius: CGFloat = 7
         /// Focus ring width, inset on the row bounds.
         public static let focusRingWidth: CGFloat = 2
@@ -156,9 +155,9 @@ nonisolated public enum DesignTokens {
 
     public enum Group {
         public static let topPadding: CGFloat = 12
-        public static let sidePadding: CGFloat = 16
+        public static let sidePadding: CGFloat = 9
         public static let bottomPadding: CGFloat = 8
-        public static let headerBottomMargin: CGFloat = 6
+        public static let headerBottomMargin: CGFloat = 7
         /// Folder glyph to the project name.
         public static let glyphGap: CGFloat = 6
         public static let dividerInset: CGFloat = 16
@@ -166,9 +165,9 @@ nonisolated public enum DesignTokens {
     }
 
     public enum Limits {
-        public static let sidePadding: CGFloat = 16
+        public static let sidePadding: CGFloat = 17
         public static let bottomPadding: CGFloat = 10
-        public static let labelMargin: CGFloat = 8
+        public static let labelMargin: CGFloat = 12
         public static let bucketSpacing: CGFloat = 10
         public static let barHeight: CGFloat = 4
         public static let barSpacing: CGFloat = 4
@@ -191,12 +190,12 @@ nonisolated public enum DesignTokens {
     }
 
     public enum Footer {
-        public static let verticalPadding: CGFloat = 9
+        public static let verticalPadding: CGFloat = 5
         public static let horizontalPadding: CGFloat = 16
         /// The indicator's bounding box. The state shapes are scaled into it.
         public static let indicatorSize: CGFloat = 6
         public static let indicatorGap: CGFloat = 6
-        public static let buttonSize: CGFloat = 22
+        public static let buttonSize: CGFloat = 27
         public static let buttonSpacing: CGFloat = 2
     }
 

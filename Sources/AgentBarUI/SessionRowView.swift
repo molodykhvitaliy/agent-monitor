@@ -18,12 +18,15 @@ public struct SessionRowView: View {
     private let move: (MoveCommandDirection) -> Void
 
     @Environment(\.accessibilityPreferences) private var accessibility
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
 
     /// Every decision the row makes, worked out before anything is drawn — see
     /// `SessionRowContent`.
     private let content: SessionRowContent
+
+    private var secondaryInk: Color {
+        accessibility.panelSecondary.color
+    }
 
     public init(
         session: Session,
@@ -44,14 +47,13 @@ public struct SessionRowView: View {
         Button {
             action(session)
         } label: {
-            HStack(alignment: .top, spacing: DesignTokens.Row.badgeGap) {
-                ProviderBadge(provider: session.provider)
+            HStack(alignment: .center, spacing: DesignTokens.Row.badgeGap) {
+                ProviderBadge(provider: session.provider, panelStyle: true)
                 VStack(alignment: .leading, spacing: DesignTokens.Row.detailGap) {
-                    topLine
+                    topLine.frame(minHeight: 16)
                     detailLine
                     // The one place in the app that says "a process is alive",
                     // and only on the one row where that is true.
-                    if session.state.kind == .working { WorkingHairline() }
                 }
             }
             .padding(.vertical, DesignTokens.Row.verticalPadding)
@@ -85,14 +87,20 @@ public struct SessionRowView: View {
 
     private var topLine: some View {
         HStack(spacing: 0) {
+            Text(session.provider.displayName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(ColorToken.panelInk.color)
+                .padding(.trailing, 6)
             StateShapeView(
                 kind: session.state.kind,
                 size: StateShapeView.rowSize(for: session.state.kind),
-                color: (session.state.kind.accent ?? .ink400).color)
-            Spacer().frame(width: DesignTokens.Row.shapeGap)
+                color: session.state.kind.panelAccent.color)
+            Spacer().frame(width: 4)
             Text(content.stateLabel)
-                .font(DesignTokens.Text.rowTitle)
-                .foregroundStyle(ColorToken.ink900.color)
+                .font(DesignTokens.Text.caption)
+                .foregroundStyle(
+                    session.state.kind == .waiting || session.state.kind == .failed
+                        ? session.state.kind.panelAccent.color : secondaryInk)
             if let pill = content.subagentPill {
                 Spacer().frame(width: 2)
                 subagentPill(pill)
@@ -100,7 +108,7 @@ public struct SessionRowView: View {
             Spacer(minLength: DesignTokens.Space.small)
             Text(content.duration)
                 .font(DesignTokens.Text.caption.monospacedDigit())
-                .foregroundStyle(ColorToken.ink400.color)
+                .foregroundStyle(secondaryInk)
         }
     }
 
@@ -112,10 +120,12 @@ public struct SessionRowView: View {
     private func subagentPill(_ text: String) -> some View {
         Text(verbatim: text)
             .font(DesignTokens.Text.caption.monospacedDigit())
-            .foregroundStyle(ColorToken.ink400.color)
+            .foregroundStyle(secondaryInk)
             .padding(.vertical, 1)
             .padding(.horizontal, 6)
-            .background(ColorToken.fillQuiet.color, in: Capsule())
+            .overlay {
+                RoundedRectangle(cornerRadius: 4).strokeBorder(accessibility.panelLine.color)
+            }
     }
 
     // MARK: - Detail line
@@ -126,9 +136,14 @@ public struct SessionRowView: View {
     @ViewBuilder private var detailLine: some View {
         if let detail = content.detail {
             Text(detail.text ?? " ")
-                .font(detail.isMonospaced ? DesignTokens.Text.mono : DesignTokens.Text.caption)
-                .foregroundStyle(ColorToken.ink400.color)
-                .lineLimit(1)
+                .font(
+                    detail.isMonospaced ? .system(size: 11, design: .monospaced) : .system(size: 12)
+                )
+                .foregroundStyle(
+                    session.state.kind == .waiting ? ColorToken.panelInk.color : secondaryInk
+                )
+                .lineLimit(session.state.kind == .waiting ? nil : 1)
+                .fixedSize(horizontal: false, vertical: true)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -145,7 +160,6 @@ struct SessionRowButtonStyle: ButtonStyle {
     let isHovered: Bool
 
     @Environment(\.accessibilityPreferences) private var accessibility
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isFocused) private var isFocused
 
     func makeBody(configuration: Configuration) -> some View {
@@ -155,7 +169,7 @@ struct SessionRowButtonStyle: ButtonStyle {
                 // Translucent by construction. Not `fillQuiet`, which is opaque
                 // in light and would erase a failed row's 7 % wash and punch
                 // through the glass with it.
-                isHovered || configuration.isPressed ? ColorToken.hoverOverlay.color : .clear,
+                isHovered || configuration.isPressed ? ColorToken.panelGroup.color : .clear,
                 in: RoundedRectangle(cornerRadius: DesignTokens.Radius.row)
             )
             .overlay {
@@ -164,17 +178,17 @@ struct SessionRowButtonStyle: ButtonStyle {
                     // is the same blue as the Working dot, so using it would put
                     // a Working-coloured ring around a focused Waiting row.
                     .strokeBorder(
-                        isFocused ? Color(nsColor: .controlAccentColor) : .clear,
+                        isFocused ? ColorToken.panelFocus.color : .clear,
                         lineWidth: DesignTokens.Row.focusRingWidth)
             }
             .contentShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.row))
     }
 
     private var tint: Color {
-        guard let accent = kind.accent,
-            let opacity = kind.tintOpacity(
-                dark: colorScheme == .dark, increasedContrast: accessibility.increaseContrast)
-        else { return .clear }
-        return accent.color.opacity(opacity)
+        switch kind {
+        case .waiting: ColorToken.panelWaitingFill.color
+        case .failed: ColorToken.panelFailedFill.color
+        default: .clear
+        }
     }
 }

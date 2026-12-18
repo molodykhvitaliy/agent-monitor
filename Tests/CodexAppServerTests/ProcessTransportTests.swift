@@ -204,7 +204,7 @@ struct ProcessTransportTests {
         }
         #expect(windows.count == 1)
         #expect(windows.first?.fractionUsed == 0.42)
-        #expect(await Self.waitForExit(transport), "the child must not outlive a successful read")
+        #expect(!transport.isChildRunning, "the child must exit before the exchange returns")
     }
 
     /// The step's own validation, run rather than asserted: force an RPC
@@ -220,7 +220,7 @@ struct ProcessTransportTests {
                 try await AccountMethods.readRateLimits(on: exchange)
             }
         }
-        #expect(await Self.waitForExit(transport), "a hung child must not survive its deadline")
+        #expect(!transport.isChildRunning, "a hung child must exit before the timeout returns")
     }
 
     /// Codex is not installed, or the override names something that is not

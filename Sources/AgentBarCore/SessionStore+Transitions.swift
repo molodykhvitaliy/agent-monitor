@@ -22,10 +22,10 @@ extension SessionStore {
             return .keep
 
         case .turnStarted:
-            record.enter(.working)
+            record.startTurn(event)
 
         case .toolStarted:
-            record.openTool(id: event.toolUseId, tool: event.tool)
+            record.openTool(event)
             record.enter(.working)
 
         case .toolFinished:

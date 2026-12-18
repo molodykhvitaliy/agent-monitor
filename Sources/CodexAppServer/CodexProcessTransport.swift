@@ -99,6 +99,7 @@ public final class CodexProcessTransport: AppServerTransport {
         var writable = true
         /// The pending `SIGKILL`, cancelled the moment the child exits.
         var escalation: Task<Void, Never>?
+        var exitWaiters: [CheckedContinuation<Void, Never>] = []
         /// How many times `Process.run()` was actually reached.
         ///
         /// For the suite. The two guards in `start()` fail in the same visible
@@ -172,13 +173,7 @@ public final class CodexProcessTransport: AppServerTransport {
         // A child that dies on its own must finish the stream, or a caller
         // waiting for a reply that will never come waits out its whole deadline
         // instead of the milliseconds the exit took.
-        process.terminationHandler = { [weak self] _ in
-            // The child has gone, so there is nothing left to escalate against
-            // and a pending kill would be aimed at a process identifier the
-            // kernel is free to hand to somebody else.
-            self?.cancelEscalation()
-            self?.closeStream()
-        }
+        process.terminationHandler = { [weak self] _ in self?.processDidExit() }
 
         do {
             state.withLock { $0.spawns += 1 }
@@ -264,6 +259,29 @@ public final class CodexProcessTransport: AppServerTransport {
             process.terminate()
             escalate(process)
         }
+    }
+
+    public func waitUntilExited() async {
+        await withCheckedContinuation { waiter in
+            let waiting = state.withLock { state in
+                guard state.process?.isRunning == true else { return false }
+                state.exitWaiters.append(waiter)
+                return true
+            }
+            if !waiting { waiter.resume() }
+        }
+    }
+
+    private func processDidExit() {
+        // The child's PID can be reused once it exits.
+        cancelEscalation()
+        closeStream()
+        let waiters = state.withLock {
+            let waiters = $0.exitWaiters
+            $0.exitWaiters = []
+            return waiters
+        }
+        for waiter in waiters { waiter.resume() }
     }
 
     /// Arms the `SIGKILL` that follows a `SIGTERM` nobody answered.

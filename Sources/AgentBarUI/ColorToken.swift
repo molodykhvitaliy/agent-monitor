@@ -23,6 +23,24 @@ import SwiftUI
 /// than a solid neutral, because they sit on glass whose backdrop is whatever is
 /// behind the panel — a solid would band against it.
 nonisolated public enum ColorToken: String, CaseIterable, Sendable {
+    // The panel has an opaque palette. The other windows retain their original roles.
+    case panelSurface
+    case panelGroup
+    case panelInk
+    case panelSecondary
+    case panelLine
+    case panelWaiting
+    case panelWaitingFill
+    case panelFailed
+    case panelFailedFill
+    case panelWorking
+    case panelConnected
+    case panelMeter
+    case panelTrack
+    case panelFocus
+    case panelClaudeTile
+    case panelClaudeMark
+    case panelCodexMark
     case canvas
     case surface
     case hairline
@@ -61,6 +79,23 @@ nonisolated public enum ColorToken: String, CaseIterable, Sendable {
     /// `ringQuiet` light and `providerCodex` dark are the same hex. That is a
     /// coincidence of value, not of role; they are not merged.
     static let values: [ColorToken: (light: NSColor, dark: NSColor)] = [
+        .panelSurface: (srgb(0xFC_FA_F5), srgb(0x28_2A_2E)),
+        .panelGroup: (srgb(0xF3_F1_E9), srgb(0x2E_31_36)),
+        .panelInk: (srgb(0x29_2C_29), srgb(0xEF_F0_F2)),
+        .panelSecondary: (srgb(0x5E_62_5A), srgb(0xB8_BC_C3)),
+        .panelLine: (srgb(0xDE_DE_D3), srgb(0x42_46_4D)),
+        .panelWaiting: (srgb(0x76_53_16), srgb(0xE9_C9_87)),
+        .panelWaitingFill: (srgb(0xF5_EA_D1), srgb(0x40_38_2B)),
+        .panelFailed: (srgb(0x8D_44_41), srgb(0xF0_B0_A7)),
+        .panelFailedFill: (srgb(0xF7_E9_E3), srgb(0x46_35_32)),
+        .panelWorking: (srgb(0x36_5D_74), srgb(0xB0_CF_E4)),
+        .panelConnected: (srgb(0x47_68_4E), srgb(0xAB_C1_B1)),
+        .panelMeter: (srgb(0x65_81_6E), srgb(0xA0_AF_BF)),
+        .panelTrack: (srgb(0xDE_DF_D4), srgb(0x44_49_51)),
+        .panelFocus: (srgb(0x33_5F_82), srgb(0xAC_D0_EE)),
+        .panelClaudeTile: (srgb(0xEA_D4_C3), srgb(0x59_3F_33)),
+        .panelClaudeMark: (srgb(0x74_3D_29), srgb(0xF0_C2_A4)),
+        .panelCodexMark: (srgb(0xFF_FF_FF), srgb(0x10_15_18)),
         .canvas: (srgb(0xF5_F7_F9), srgb(0x12_14_16)),
         .surface: (srgb(0xFF_FF_FF), srgb(0x21_24_28)),
         .hairline: (srgb(0xDB_DE_E2), white(0.09)),
@@ -182,6 +217,15 @@ extension ShapeStyle where Self == Color {
 }
 
 nonisolated extension SessionStateKind {
+    var panelAccent: ColorToken {
+        switch self {
+        case .working: .panelWorking
+        case .waiting: .panelWaiting
+        case .failed: .panelFailed
+        case .idle, .unknown: .panelSecondary
+        }
+    }
+
     /// The accent for this state, or `nil` for `idle` — which has none on
     /// purpose: it is the resting state and must not draw the eye.
     public var accent: ColorToken? {

@@ -78,32 +78,20 @@ public actor AppServerExchange {
             transport.end()
             work.cancel()
         }
-        defer {
-            timer.cancel()
-            // The success path ends the child too. This is the line that makes
-            // "no process is ever left behind" true rather than aspirational.
+        // `Task.value` is not cancellation-aware. End the transport to unblock
+        // the work and wait for its startup path to settle before waiting for exit.
+        let result = await withTaskCancellationHandler {
+            await work.result
+        } onCancel: {
             transport.end()
+            work.cancel()
         }
-        do {
-            // `Task.value` is not cancellation-aware: without this handler,
-            // cancelling the caller would leave the child running until the
-            // budget expired — up to twenty seconds after `QuotaService.stop()`
-            // returned. The handler is what makes "killed on every path,
-            // cancellation included" true rather than intended.
-            return try await withTaskCancellationHandler {
-                try await work.value
-            } onCancel: {
-                transport.end()
-                work.cancel()
-            }
-        } catch {
-            // A killed child surfaces as `disconnected` or as cancellation.
-            // Which name to report depends on who did the killing: the deadline
-            // is a fact about Codex, and cancellation is a fact about us.
-            if expired.withLock({ $0 }) { throw AppServerError.timedOut(budget) }
-            if Task.isCancelled { throw CancellationError() }
-            throw error
-        }
+        timer.cancel()
+        transport.end()
+        await transport.waitUntilExited()
+        if expired.withLock({ $0 }) { throw AppServerError.timedOut(budget) }
+        try Task.checkCancellation()
+        return try result.get()
     }
 
     /// Starts the server and completes the mandatory handshake.

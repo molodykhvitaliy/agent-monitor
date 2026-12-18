@@ -21,13 +21,10 @@ struct DesignTokenTests {
         }
     }
 
-    /// Twenty-one, per `docs/dev/design-system.md` § How this reaches the code.
-    /// `stateIdle` and `focusRing` are deliberately not among them: idle borrows
-    /// `ink400` and the focus ring is the system accent, which is the user's
-    /// choice and not ours.
+    /// The original shared roles and the opaque panel palette are both public.
     @Test("The catalog holds exactly the tokens the design system names")
     func tokenCountMatchesTheDesignSystem() {
-        #expect(ColorToken.allCases.count == 21)
+        #expect(ColorToken.allCases.count == 38)
     }
 
     @Test("Every token has a distinct light and dark value")
@@ -168,13 +165,14 @@ struct MotionTokenTests {
     /// at all — the rule lives here so no view has to remember it.
     @Test("Reduce Motion answers both helpers")
     func reduceMotionHelpers() {
-        let preferences = AccessibilityPreferences.shared
-        // Whatever the machine running the suite is set to, the two helpers must
-        // agree with each other rather than with a constant.
-        #expect(preferences.runsCyclicalMotion == !preferences.reduceMotion)
-        #expect(
-            (preferences.rowAnimation == nil) == preferences.reduceMotion,
-            "the two motion rules disagree about the same setting")
+        for reduced in [false, true] {
+            let preferences = AccessibilityPreferences(
+                reduceTransparency: reduced, increaseContrast: reduced, reduceMotion: reduced)
+            #expect(!preferences.runsCyclicalMotion)
+            #expect(
+                (preferences.rowAnimation == nil) == reduced,
+                "bounded transitions must honor local Reduce Motion")
+        }
     }
 }
 

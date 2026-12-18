@@ -7,6 +7,8 @@ it gets the accounts of people who trusted us banned. When in doubt, do not ship
 it.
 
 Verification date: 2026-08-28.
+Quota boundary re-verified on 2026-12-14 for Codex CLI `0.177.4`.
+See [the verification record](#6-re-verification).
 
 ---
 
@@ -235,3 +237,29 @@ The same restraint is owed to OpenAI, and the README's statement names both.
 Nothing about the distribution change — source-first, unsigned, public
 repository — touches the boundary. AgentBar's network surface after it is
 loopback, exactly as before; ADR-0015 adds no request to anybody.
+
+**2026-12-09** — reviewed the current Claude Code legal reference, Anthropic
+Consumer Terms and Usage Policy (effective 2026-12-08), and
+[OpenAI Terms of Use](https://openai.com/policies/terms-of-use/). The conditions
+on direct automated service access, credential handling and rate-limit
+circumvention remain relevant. The quota change retains the existing documented
+local stdio integration and narrows each exchange to a single quota read after
+the handshake. The shared cadence and five-minute floor are recorded in
+[ADR-0016](../adr/ADR-0016-quota-observations-share-one-cadence.md).
+
+**2026-12-12** — checked the [Claude Code legal reference](https://code.claude.com/docs/en/legal-and-compliance),
+[Anthropic Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
+[Usage Policy](https://www.anthropic.com/legal/aup) and
+[OpenAI Terms of Use](https://openai.com/policies/terms-of-use/). AgentBar
+keeps authentication inside each user's unmodified tools. The only quota
+request remains the local [App Server read](https://learn.chatgpt.com/docs/app-server)
+over stdio. The updated response models add no data source, provider connection,
+identity field or action on the account.
+
+**2026-12-14** — rechecked the [Claude Code legal reference](https://code.claude.com/docs/en/legal-and-compliance),
+[Anthropic Consumer Terms](https://www.anthropic.com/legal/consumer-terms),
+[Usage Policy](https://www.anthropic.com/legal/aup),
+[OpenAI Terms of Use](https://openai.com/policies/terms-of-use/) and
+[Codex App Server](https://learn.chatgpt.com/docs/app-server). A tighter
+timer tolerance preserves the shared five-minute floor and the single
+`account/rateLimits/read` over local stdio. Authentication remains in Codex.

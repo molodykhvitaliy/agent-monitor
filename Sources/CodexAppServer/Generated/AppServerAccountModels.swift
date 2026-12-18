@@ -9,11 +9,14 @@
 //
 // Fields the generator deliberately omits:
 //   ChatgptAccount.email — AgentBar never holds the account's identity.
+//   ChatgptAccount.workspaceName — AgentBar does not display account workspace names.
 //   GetAccountRateLimitsResponse.accountId — AgentBar never holds the account's identity.
 //   GetAccountRateLimitsResponse.rateLimitUpsell — AgentBar does not render backend-owned
 //     upsell content.
+//   GetAccountResponse.userId — AgentBar never holds the account's identity.
 //   GetAccountTokenUsageResponse.threadUsage — AgentBar shows what is left, never what was
 //     spent.
+//   RateLimitSnapshot.normalModelSlug — Quota windows use the metered bucket identity.
 
 import Foundation
 
@@ -37,6 +40,8 @@ public struct ApiKeyAccount: Sendable, Hashable, Decodable {
 }
 
 /// `email` is deliberately not decoded — AgentBar never holds the account's identity.
+/// `workspaceName` is deliberately not decoded — AgentBar does not display account workspace
+/// names.
 public struct ChatgptAccount: Sendable, Hashable, Decodable {
     public let planType: PlanType
     public let type: String
@@ -86,10 +91,31 @@ public struct AmazonBedrockAccount: Sendable, Hashable, Decodable {
     }
 }
 
+/// Google Cloud Vertex AI with externally managed credentials.
+public struct GcpAccount: Sendable, Hashable, Decodable {
+    public let type: String
+
+    public init(
+        type: String
+    ) {
+        self.type = type
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case type
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decode(String.self, forKey: .type)
+    }
+}
+
 public enum Account: Sendable, Hashable, Decodable {
     case apiKey(ApiKeyAccount)
     case chatgpt(ChatgptAccount)
     case amazonBedrock(AmazonBedrockAccount)
+    case gcp(GcpAccount)
     /// A kind of account this build does not know. Reported rather than
     /// rejected: the caller's answer is the same either way — no limits.
     case unrecognised(type: String)
@@ -103,6 +129,7 @@ public enum Account: Sendable, Hashable, Decodable {
         case "apiKey": self = .apiKey(try ApiKeyAccount(from: decoder))
         case "chatgpt": self = .chatgpt(try ChatgptAccount(from: decoder))
         case "amazonBedrock": self = .amazonBedrock(try AmazonBedrockAccount(from: decoder))
+        case "gcp": self = .gcp(try GcpAccount(from: decoder))
         default: self = .unrecognised(type: kind)
         }
     }
@@ -207,17 +234,23 @@ public enum PlanType: Sendable, Hashable, Decodable {
     case plus
     case pro
     case prolite
+    case promax
     case team
     case selfServeBusinessProlite
     case selfServeBusinessUsageBased
     case business
     case ent26
+    case hcConsumption
+    case law
+    case finserv
     case enterpriseCbpAutomation
     case enterpriseCbpUsageBased
     case enterprise
     case edu
     case eduPlus
     case eduPro
+    case sci
+    case sciPlus
     case unknown
     /// A value this build has never heard of. Schema drift degrades to a
     /// name the interface can still show, never to a decoding failure.
@@ -230,17 +263,23 @@ public enum PlanType: Sendable, Hashable, Decodable {
         case "plus": self = .plus
         case "pro": self = .pro
         case "prolite": self = .prolite
+        case "promax": self = .promax
         case "team": self = .team
         case "self_serve_business_prolite": self = .selfServeBusinessProlite
         case "self_serve_business_usage_based": self = .selfServeBusinessUsageBased
         case "business": self = .business
         case "ent26": self = .ent26
+        case "hc_consumption": self = .hcConsumption
+        case "law": self = .law
+        case "finserv": self = .finserv
         case "enterprise_cbp_automation": self = .enterpriseCbpAutomation
         case "enterprise_cbp_usage_based": self = .enterpriseCbpUsageBased
         case "enterprise": self = .enterprise
         case "edu": self = .edu
         case "edu_plus": self = .eduPlus
         case "edu_pro": self = .eduPro
+        case "sci": self = .sci
+        case "sci_plus": self = .sciPlus
         case "unknown": self = .unknown
         default: self = .unrecognised(rawValue)
         }
@@ -253,17 +292,23 @@ public enum PlanType: Sendable, Hashable, Decodable {
         case .plus: "plus"
         case .pro: "pro"
         case .prolite: "prolite"
+        case .promax: "promax"
         case .team: "team"
         case .selfServeBusinessProlite: "self_serve_business_prolite"
         case .selfServeBusinessUsageBased: "self_serve_business_usage_based"
         case .business: "business"
         case .ent26: "ent26"
+        case .hcConsumption: "hc_consumption"
+        case .law: "law"
+        case .finserv: "finserv"
         case .enterpriseCbpAutomation: "enterprise_cbp_automation"
         case .enterpriseCbpUsageBased: "enterprise_cbp_usage_based"
         case .enterprise: "enterprise"
         case .edu: "edu"
         case .eduPlus: "edu_plus"
         case .eduPro: "edu_pro"
+        case .sci: "sci"
+        case .sciPlus: "sci_plus"
         case .unknown: "unknown"
         case .unrecognised(let value): value
         }
@@ -457,6 +502,8 @@ public enum RateLimitResetType: Sendable, Hashable, Decodable {
     }
 }
 
+/// `normalModelSlug` is deliberately not decoded — Quota windows use the metered bucket
+/// identity.
 public struct RateLimitSnapshot: Sendable, Hashable, Decodable {
     public let credits: CreditsSnapshot?
     public let individualLimit: SpendControlLimitSnapshot?
@@ -550,20 +597,26 @@ public struct RateLimitWindow: Sendable, Hashable, Decodable {
 }
 
 public struct SpendControlLimitSnapshot: Sendable, Hashable, Decodable {
+    /// Decimal amount, or "unlimited" when the provider has no spend cap.
     public let limit: String
+    /// For an unlimited cap this is 100 for compatibility. Ignore it for display and warnings.
     public let remainingPercent: Int32
     public let resetsAt: Int64
+    /// Unit of `used` and any numeric `limit`. Older servers omit this for credits.
+    public let unit: SpendControlUnit?
     public let used: String
 
     public init(
         limit: String,
         remainingPercent: Int32,
         resetsAt: Int64,
+        unit: SpendControlUnit? = nil,
         used: String
     ) {
         self.limit = limit
         self.remainingPercent = remainingPercent
         self.resetsAt = resetsAt
+        self.unit = unit
         self.used = used
     }
 
@@ -571,6 +624,7 @@ public struct SpendControlLimitSnapshot: Sendable, Hashable, Decodable {
         case limit
         case remainingPercent
         case resetsAt
+        case unit
         case used
     }
 
@@ -579,10 +633,40 @@ public struct SpendControlLimitSnapshot: Sendable, Hashable, Decodable {
         limit = try container.decode(String.self, forKey: .limit)
         remainingPercent = try container.decode(Int32.self, forKey: .remainingPercent)
         resetsAt = try container.decode(Int64.self, forKey: .resetsAt)
+        unit = try container.decodeIfPresent(SpendControlUnit.self, forKey: .unit)
         used = try container.decode(String.self, forKey: .used)
     }
 }
 
+public enum SpendControlUnit: Sendable, Hashable, Decodable {
+    case credit
+    case usd
+    /// A value this build has never heard of. Schema drift degrades to a
+    /// name the interface can still show, never to a decoding failure.
+    case unrecognised(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "credit": self = .credit
+        case "usd": self = .usd
+        default: self = .unrecognised(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .credit: "credit"
+        case .usd: "usd"
+        case .unrecognised(let value): value
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+    }
+}
+
+/// `userId` is deliberately not decoded — AgentBar never holds the account's identity.
 public struct GetAccountResponse: Sendable, Hashable, Decodable {
     public let account: Account?
     public let requiresOpenaiAuth: Bool
@@ -611,6 +695,9 @@ public struct GetAccountResponse: Sendable, Hashable, Decodable {
 /// `rateLimitUpsell` is deliberately not decoded — AgentBar does not render backend-owned
 /// upsell content.
 public struct GetAccountRateLimitsResponse: Sendable, Hashable, Decodable {
+    /// Backend permission for ordinary included usage, validated against the active account.
+    /// Null means unavailable; clients must not infer recovery from percentages or reset times.
+    public let ordinaryUsageAllowed: Bool?
     public let rateLimitResetCredits: RateLimitResetCreditsSummary?
     /// Backward-compatible single-bucket view; mirrors the historical payload.
     public let rateLimits: RateLimitSnapshot
@@ -618,16 +705,19 @@ public struct GetAccountRateLimitsResponse: Sendable, Hashable, Decodable {
     public let rateLimitsByLimitId: [String: RateLimitSnapshot]?
 
     public init(
+        ordinaryUsageAllowed: Bool? = nil,
         rateLimitResetCredits: RateLimitResetCreditsSummary? = nil,
         rateLimits: RateLimitSnapshot,
         rateLimitsByLimitId: [String: RateLimitSnapshot]? = nil
     ) {
+        self.ordinaryUsageAllowed = ordinaryUsageAllowed
         self.rateLimitResetCredits = rateLimitResetCredits
         self.rateLimits = rateLimits
         self.rateLimitsByLimitId = rateLimitsByLimitId
     }
 
     private enum CodingKeys: String, CodingKey {
+        case ordinaryUsageAllowed
         case rateLimitResetCredits
         case rateLimits
         case rateLimitsByLimitId
@@ -635,6 +725,8 @@ public struct GetAccountRateLimitsResponse: Sendable, Hashable, Decodable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        ordinaryUsageAllowed = try container.decodeIfPresent(
+            Bool.self, forKey: .ordinaryUsageAllowed)
         rateLimitResetCredits = try container.decodeIfPresent(
             RateLimitResetCreditsSummary.self, forKey: .rateLimitResetCredits)
         rateLimits = try container.decode(RateLimitSnapshot.self, forKey: .rateLimits)

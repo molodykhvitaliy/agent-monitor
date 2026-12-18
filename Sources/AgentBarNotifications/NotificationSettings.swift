@@ -177,6 +177,7 @@ public struct NotificationSettings: Sendable, Hashable, Codable {
     /// Bumped when a change cannot be expressed by adding an optional field.
     public static let currentVersion = 1
 
+    public var quota = QuotaNotificationSettings()
     public var version: Int
     /// The global switch. Off means AgentBar posts nothing at all, which is
     /// different from every event being disabled only in that it is one click.
@@ -242,6 +243,7 @@ public struct NotificationSettings: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case quota
         case version
         case isEnabled
         case preferences
@@ -259,6 +261,7 @@ public struct NotificationSettings: Sendable, Hashable, Codable {
     /// missing a key reads as the default rather than as unreadable.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        quota = (try? container.decode(QuotaNotificationSettings.self, forKey: .quota)) ?? .init()
         version = try container.decodeIfPresent(Int.self, forKey: .version) ?? Self.currentVersion
         isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
         quietHours =
@@ -312,6 +315,7 @@ public enum BundledSound: String, Sendable, Hashable, CaseIterable {
     case waiting = "AgentBar Waiting"
     case finished = "AgentBar Finished"
     case failed = "AgentBar Failed"
+    case quota = "AgentBar Quota"
 
     public static let fileExtension = "aiff"
 

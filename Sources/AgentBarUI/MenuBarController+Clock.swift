@@ -13,6 +13,8 @@ extension MenuBarController {
 
     func scheduleTimer(open: Bool) {
         timer?.invalidate()
+        timer = nil
+        guard isRunning else { return }
         let interval = open ? Self.openInterval : Self.closedInterval
         // Constructed and added by hand rather than `scheduledTimer`, which
         // would install it in `.default` as well: the panel's own tracking loop
@@ -26,27 +28,23 @@ extension MenuBarController {
     }
 
     func startTick(open: Bool) {
-        Task { await tick(open: open) }
+        guard isRunning, !tickRunning else { return }
+        tickRunning = true
+        Task {
+            defer { tickRunning = false }
+            await tick(open: open)
+        }
     }
 
     func tick(open: Bool) async {
         if open {
-            switch Self.tick(
-                isVisible: panel?.isVisible == true,
-                openFor: openedAt.map { ContinuousClock().now - $0 })
-            {
-            case .retire:
-                // The panel went away without telling us. Put the clock back
-                // where it belongs and stop asking for anything — including the
-                // two repeating indicators inside it.
+            guard model.isOnScreen, panel?.isOnScreen == true else {
+                // The panel can disappear without a dismissal callback.
                 model.isOnScreen = false
-                openedAt = nil
                 scheduleTimer(open: false)
                 await model.sweepAndRefresh()
                 statusItem?.update(from: model.snapshot)
                 return
-            case .watch, .show:
-                break
             }
             // **Sweeping, not only reading.** The open clock used to re-read the
             // store and leave the retiring to the closed clock, which does not
@@ -59,22 +57,16 @@ extension MenuBarController {
             // [ADR-0012](../../docs/adr/ADR-0012-a-finished-session-is-retired-not-doubted.md)
             // keeps that list short.
             await model.sweepAndRefresh()
-            // Cheap enough for this clock — an actor hop, no disk — and the only
-            // thing that shows a limits refresh landing while the panel is open.
-            // Inside the watching window it also *asks* for the next reading;
-            // past it the panel goes back to only showing what arrives, because
-            // a panel left open is not the same thing as somebody watching it.
-            if Self.tick(
-                isVisible: true, openFor: openedAt.map { ContinuousClock().now - $0 }) == .watch
-            {
-                await model.watchUsage()
-            } else {
-                await model.refreshUsage()
+            guard isRunning, model.isOnScreen else {
+                statusItem?.update(from: model.snapshot)
+                return
             }
-            // The panel is a live list in a borderless window, which does not
-            // resize itself to its content. A row appearing or leaving changes
-            // the height, so the open clock re-measures as well as re-reads.
-            if let button = statusItem?.button { panel?.reposition(under: button) }
+            await model.refreshUsage()
+            // Content height reports its own changes. A ticking duration needs
+            // only an anchor check, not another fitting-size/layout pass.
+            if let button = statusItem?.button {
+                panel?.reposition(under: button, remeasure: false)
+            }
         } else {
             // Nothing else retires a session whose agent died — and the power
             // assertion in step 08 depends on that happening.
@@ -100,4 +92,39 @@ extension MenuBarController {
             if let button = statusItem?.button { panel?.reposition(under: button) }
         }
     }
+    func observeSurfaceVisibility() {
+        let centre = NSWorkspace.shared.notificationCenter
+        for (name, asleep) in [
+            (NSWorkspace.screensDidSleepNotification, true),
+            (NSWorkspace.screensDidWakeNotification, false),
+        ] {
+            surfaceObservers.append(
+                centre.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.screensAreAsleep = asleep
+                        self?.surfaceVisibilityDidChange()
+                    }
+                })
+        }
+        surfaceObservers.append(
+            centre.addObserver(
+                forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.surfaceVisibilityDidChange() }
+            })
+    }
+
+    /// Only visual work follows visibility; the watchdog keeps its closed clock.
+    func surfaceVisibilityDidChange() {
+        guard isRunning else { return }
+        let visible = !screensAreAsleep && panel?.isOnScreen == true
+        guard model.isOnScreen != visible else { return }
+        model.isOnScreen = visible
+        scheduleTimer(open: visible)
+        if visible {
+            if let button = statusItem?.button { panel?.reposition(under: button) }
+            startTick(open: true)
+        }
+    }
+
 }

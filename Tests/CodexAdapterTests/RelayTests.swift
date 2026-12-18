@@ -123,22 +123,79 @@ struct RelayTests {
         }
     }
 
+    @Test("An answered Codex question returns to work before the turn ends")
+    func replaysQuestionAndAnswer() async throws {
+        try await Self.withEndpoint { endpoint in
+            let relay = endpoint.relay()
+            let payloads = try Fixtures.session("session-with-question")
+            let expected: [SessionState] = [
+                .idle, .working, .working, .working,
+                .waitingInput(question: "Which build should I run?"), .working, .idle,
+            ]
+            try #require(payloads.count == expected.count)
+            for (payload, state) in zip(payloads, expected) {
+                #expect(relay.relay(payload) == .delivered(status: 200))
+                let snapshot = await endpoint.store.snapshot()
+                #expect(snapshot.sessions.map(\.state) == [state])
+            }
+            #expect(relay.relay(try Fixtures.data("session-end")) == .delivered(status: 200))
+            #expect(await endpoint.store.snapshot().sessions.isEmpty)
+        }
+    }
+
+    @Test("A new prompt after a declined permission leaves no old tool in the row")
+    func replaysPermissionWaits() async throws {
+        try await Self.withEndpoint { endpoint in
+            let relay = endpoint.relay()
+            let payloads = try Fixtures.session("session-with-permissions")
+            let states: [SessionStateKind?] = [
+                .idle, .working, .working, .waiting, .working, .working, .waiting,
+                .working, .working, .working, .idle, nil,
+            ]
+            try #require(payloads.count == states.count)
+            for (index, payload) in payloads.enumerated() {
+                #expect(relay.relay(payload) == .delivered(status: 200))
+                let snapshot = await endpoint.store.snapshot()
+                let state = states[index]
+                #expect(snapshot.sessions.count == (state == nil ? 0 : 1))
+                #expect(snapshot.mostUrgentState == state)
+                #expect(snapshot.isAnyAgentWorking == (state == .working))
+                if state == .waiting {
+                    guard case .waitingPermission = snapshot.sessions.first?.state else {
+                        Issue.record("Expected a permission wait")
+                        return
+                    }
+                }
+                let toolOpen = [2, 5, 8].contains(index)
+                #expect((snapshot.sessions.first?.currentTool != nil) == toolOpen)
+            }
+        }
+    }
+
     @Test("A subagent's events are counted against the session that spawned it")
     func countsSubagents() async throws {
         try await Self.withEndpoint { endpoint in
             let relay = endpoint.relay()
             let payloads = try Fixtures.session("session-with-subagent")
-            // Up to and including `SubagentStart`.
-            for payload in payloads.prefix(3) { _ = relay.relay(payload) }
-            let running = try #require(await endpoint.store.snapshot().sessions.first)
-            #expect(running.activeSubagentCount == 1)
-
-            for payload in payloads.dropFirst(3) { _ = relay.relay(payload) }
-            let finished = try #require(await endpoint.store.snapshot().sessions.first)
-            // `SessionEnd` does not fire for a subagent, so `SubagentStop` is the
-            // only thing that can close one — and it has to be enough.
-            #expect(finished.activeSubagentCount == 0)
-            #expect(finished.state == .idle)
+            // The parent's second call stays open around the child's call.
+            // Check the count before Stop can clear it and hide a missed SubagentStop.
+            let expected: [(children: Int, tool: String?)] = [
+                (0, nil), (0, nil), (0, "example_start"), (0, nil),
+                (1, nil), (1, "example_wait"), (1, "example_check"), (1, "example_wait"),
+                (0, "example_wait"), (0, nil), (0, nil),
+            ]
+            try #require(payloads.count == expected.count)
+            for (index, step) in expected.enumerated() {
+                #expect(relay.relay(payloads[index]) == .delivered(status: 200))
+                let snapshot = await endpoint.store.snapshot()
+                try #require(snapshot.sessions.count == 1)
+                let session = try #require(snapshot.sessions.first)
+                let idle = index == 0 || index == expected.count - 1
+                #expect(session.state == (idle ? .idle : .working))
+                #expect(session.activeSubagentCount == step.children)
+                #expect(session.currentTool?.name == step.tool)
+                #expect(snapshot.finished.isEmpty)
+            }
         }
     }
 

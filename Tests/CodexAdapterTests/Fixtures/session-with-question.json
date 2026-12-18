@@ -1,0 +1,100 @@
+[
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "SessionStart",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "source": "startup"
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "UserPromptSubmit",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "prompt": "Check the build options and ask which configuration to use."
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "example_command",
+    "tool_use_id": "call_floor",
+    "tool_input": {
+      "command": "pwd"
+    }
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "example_command",
+    "tool_use_id": "call_floor",
+    "tool_input": {
+      "command": "pwd"
+    },
+    "tool_response": "Example directory"
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "request_user_input",
+    "tool_use_id": "call_config",
+    "tool_input": {
+      "questions": [
+        {
+          "header": "Configuration",
+          "question": "Which build should I run?"
+        }
+      ]
+    }
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "request_user_input",
+    "tool_use_id": "call_config",
+    "tool_input": {
+      "questions": [
+        {
+          "header": "Configuration",
+          "question": "Which build should I run?"
+        }
+      ]
+    },
+    "tool_response": "Debug"
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "Stop",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "stop_hook_active": false,
+    "last_assistant_message": null
+  }
+]

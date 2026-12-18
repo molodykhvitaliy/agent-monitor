@@ -29,8 +29,8 @@ settings:
     # Bumped by hand, and asserted against the tag: scripts/build-release.sh
     # refuses to package when a `v*` tag disagrees with this, because a download
     # named one version and reporting another is invisible afterwards.
-    MARKETING_VERSION: "0.9.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.10.0"
+    CURRENT_PROJECT_VERSION: "2"
     MACOSX_DEPLOYMENT_TARGET: "26.0"
 
     # Swift 6 language mode. Xcode derives SWIFT_STRICT_CONCURRENCY=complete from

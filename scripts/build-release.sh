@@ -8,9 +8,8 @@
 # missing feature — see
 # docs/adr/ADR-0015-distribution-is-source-first-until-a-developer-id-exists.md.
 #
-# Run by `make release` and by .github/workflows/release.yml, deliberately the
-# same code: an artifact a contributor can reproduce locally is the only thing
-# that makes an unsigned download checkable at all.
+# Local installs run this directly. `make release` adds --dmg for distribution,
+# so a source install never needs disk image services.
 #
 # Environment, all optional:
 #   SIGNING_ENABLED    "true" re-signs with a Developer ID (step 13; never yet run)
@@ -133,6 +132,24 @@ echo "==> Packaging $archive"
 ditto -c -k --sequesterRsrc --keepParent "$staged" "$archive"
 ( cd "$DIST_DIR" && shasum -a 256 "AgentBar-$version.zip" > "AgentBar-$version.zip.sha256" )
 
+if [ "${1:-}" = "--dmg" ]; then
+  # A stable asset name keeps the README's releases/latest/download link valid.
+  # Only the sealed app and the Finder drop target belong on the volume.
+  (
+    cd "$DIST_DIR"
+    image_root=$(mktemp -d .image.XXXXXX)
+    trap 'rm -rf "$image_root"' EXIT
+    ditto AgentBar.app "$image_root/AgentBar.app"
+    ln -s /Applications "$image_root/Applications"
+    # hdiutil preserves the source directory mode on the volume root.
+    chmod 755 "$image_root"
+    hdiutil create -volname AgentBar -fs HFS+ -format UDZO \
+      -srcfolder "$image_root" AgentBar.dmg
+    hdiutil verify AgentBar.dmg
+    shasum -a 256 AgentBar.dmg > AgentBar.dmg.sha256
+  )
+fi
+
 echo
 echo "Built:"
 ls -1 "$DIST_DIR"
@@ -143,12 +160,7 @@ This build is ad-hoc signed and not notarized. Apple's own syspolicy_check calls
 such a build "not suitable for distribution", while noting that it "may run
 locally" — which is exactly what it is for.
 
-Copied here by hand, it runs as it is. Downloaded through a browser, it arrives
-quarantined and Gatekeeper refuses it until the attribute is removed:
-
-    xattr -d -r com.apple.quarantine /Applications/AgentBar.app
-
-Building from source avoids the whole question: a locally built bundle is never
-quarantined, because quarantine is applied by whatever downloads a file.
+Install in Applications before first launch. For downloaded builds, see the
+README for checksum verification and the macOS first-open prompt.
 EOF
 fi

@@ -30,6 +30,7 @@ final class ScriptedTransport: AppServerTransport, @unchecked Sendable {
     var reactions: [String: [Reaction]] = [:]
     /// Extra lines emitted alongside each reply, to prove they are ignored.
     var noiseWithEveryReply: [String] = []
+    var beforeExit: @Sendable () async -> Void = {}
 
     private(set) var sent: [String] = []
     private(set) var ended = false
@@ -118,6 +119,8 @@ final class ScriptedTransport: AppServerTransport, @unchecked Sendable {
         }
         continuation?.finish()
     }
+
+    func waitUntilExited() async { await beforeExit() }
 
     /// The methods that were asked for, in order.
     var methodsCalled: [String] {

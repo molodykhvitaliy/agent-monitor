@@ -7,6 +7,7 @@ import SwiftUI
 /// the store's own ordering, and deliberate: a list sorted by urgency would
 /// reshuffle under the cursor. Urgency is the status item's job.
 public struct ProjectGroupView: View {
+    @Environment(\.accessibilityPreferences) private var accessibility
     private let group: ProjectGroup
     private let labels: ProjectLabels
     private let focus: FocusState<SessionID?>.Binding
@@ -30,6 +31,8 @@ public struct ProjectGroupView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
+                .frame(minHeight: 17)
+                .padding(.horizontal, 7)
                 .padding(.bottom, DesignTokens.Group.headerBottomMargin)
             ForEach(group.sessions) { session in
                 SessionRowView(
@@ -37,7 +40,9 @@ public struct ProjectGroupView: View {
                     projectLabel: labels.label(for: group.project),
                     focus: focus,
                     action: action,
-                    move: move)
+                    move: move
+                )
+                .id(session.id)
             }
         }
         .padding(.top, DesignTokens.Group.topPadding)
@@ -49,21 +54,19 @@ public struct ProjectGroupView: View {
         HStack(spacing: DesignTokens.Group.glyphGap) {
             FolderGlyph()
             Text(group.project.name)
-                .font(DesignTokens.Text.rowTitle)
-                .foregroundStyle(ColorToken.ink900.color)
+                .font(DesignTokens.Text.rowTitle.weight(.semibold))
+                .foregroundStyle(ColorToken.panelInk.color)
             // The disambiguating suffix is muted, and is part of the name
             // everywhere the name is used — not decoration on the header.
             if let suffix = labels.suffix(for: group.project) {
                 Text(DesignTokens.separator + suffix)
                     .font(DesignTokens.Text.caption)
-                    .foregroundStyle(ColorToken.ink400.color)
+                    .foregroundStyle(accessibility.panelSecondary.color)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
             Spacer(minLength: DesignTokens.Space.small)
-            Text(sessionCount)
-                .font(DesignTokens.Text.caption.monospacedDigit())
-                .foregroundStyle(ColorToken.ink400.color)
+
         }
         // Unconditionally, and whether or not the name is ambiguous.
         .help(group.project.root.path(percentEncoded: false))
@@ -72,10 +75,4 @@ public struct ProjectGroupView: View {
         .accessibilityHint(group.project.root.path(percentEncoded: false))
     }
 
-    private var sessionCount: String {
-        let count = group.sessions.count
-        return count == 1
-            ? String(localized: "1 session", comment: "Project group session count")
-            : String(localized: "\(count) sessions", comment: "Project group session count")
-    }
 }

@@ -19,6 +19,8 @@ public final class SettingsModel {
     public private(set) var lastMessage: Message?
     /// Set while a test is in flight so the button cannot be pressed twice.
     public private(set) var isTesting: Provider?
+    var isTestingQuota = false
+    var quotaMessage: Message?
     /// Set while a file or application picker is open. `NSOpenPanel` does not
     /// refuse a second one, so without this a second press stacks two panels.
     public private(set) var isPicking = false
@@ -70,7 +72,7 @@ public final class SettingsModel {
         navigation = NavigationRequest(section: section, count: navigation.count + 1)
     }
 
-    @ObservationIgnored private let services: any SettingsServices
+    @ObservationIgnored let services: any SettingsServices
 
     public struct Message: Sendable, Hashable {
         public let text: String
@@ -133,7 +135,7 @@ public final class SettingsModel {
 
     /// Every edit goes through here, so persistence cannot be forgotten in one
     /// branch and remembered in another.
-    private func commit(_ change: (inout NotificationPreferences) -> Void) {
+    func commit(_ change: (inout NotificationPreferences) -> Void) {
         var edited = preferences
         change(&edited)
         guard edited != preferences else { return }
@@ -358,7 +360,7 @@ extension Int {
     /// Built from `DateComponents` on a fixed reference day rather than by
     /// string arithmetic, so a 12-hour locale shows `10:00 PM` without this
     /// having to know that 12-hour locales exist.
-    public var clockFaceTime: String {
+    nonisolated public var clockFaceTime: String {
         var components = DateComponents()
         components.hour = self / 60
         components.minute = self % 60

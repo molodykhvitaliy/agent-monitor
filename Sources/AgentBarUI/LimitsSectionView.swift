@@ -15,7 +15,7 @@ import SwiftUI
 /// The Claude Code group never disappears, so the section is never absent —
 /// which is why *All quiet* still has one.
 public struct LimitsSectionView: View {
-    private let windows: [UsageWindow]
+    private let report: UsageReport?
     private let now: Date
 
     @Environment(\.accessibilityPreferences) private var accessibility
@@ -28,145 +28,82 @@ public struct LimitsSectionView: View {
     /// Code first for reasons that have nothing to do with this section.
     static let providerOrder: [Provider] = [.codex, .claudeCode]
 
-    public init(windows: [UsageWindow], now: Date = Date()) {
-        self.windows = windows
+    public init(report: UsageReport?, now: Date = Date()) {
+        self.report = report
         self.now = now
     }
 
-    /// One entry per provider with something to show.
-    ///
-    /// A provider that reported no windows is **absent** rather than empty: no
-    /// reading is not an error and gets no error styling, and a heading over
-    /// nothing would be a fault report the section is not making. Claude Code
-    /// is the exception in the other direction — it never reports windows and
-    /// its note is permanent, so its heading is permanent too.
-    ///
-    /// A function on the type rather than a computed property in the body, so
-    /// the rule can be tested without rendering anything.
-    static func groups(from windows: [UsageWindow]) -> [LimitsGroup] {
+    /// One entry per provider with windows or status to show. The Claude Code
+    /// caveat is always present.
+    static func groups(from windows: [UsageWindow], reporting: Provider? = nil) -> [LimitsGroup] {
         providerOrder.compactMap { provider in
             let reported = windows.filter { $0.provider == provider }
-            guard !reported.isEmpty || provider == .claudeCode else { return nil }
+            guard !reported.isEmpty || provider == reporting || provider == .claudeCode
+            else { return nil }
             return LimitsGroup(provider: provider, windows: reported)
         }
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "Limits", comment: "Section header").uppercased())
-                .font(DesignTokens.Text.sectionLabel)
-                .tracking(DesignTokens.Text.sectionLabelTracking)
-                .foregroundStyle(accessibility.secondaryInk.color)
-                .padding(.bottom, DesignTokens.Limits.labelMargin)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text("Limits").font(.system(size: 13, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if let status = report?.statusText {
+                    Text(status)
+                        .font(DesignTokens.Text.caption)
+                        .foregroundStyle(accessibility.panelSecondary.color)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
 
-            // Keyed on position, not on the provider: the order is fixed and
-            // the list is two long at most.
-            ForEach(Array(Self.groups(from: windows).enumerated()), id: \.offset) { index, group in
-                providerGroup(group.provider, windows: group.windows)
-                    .padding(.top, index == 0 ? 0 : DesignTokens.Limits.providerSpacing)
+            ForEach(
+                Self.groups(from: report?.windows ?? [], reporting: report?.provider),
+                id: \.provider
+            ) { group in
+                if group.provider != .claudeCode || !group.windows.isEmpty {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(group.provider.displayName)
+                            .font(.system(size: 12, weight: .semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(Array(group.windows.enumerated()), id: \.offset) { _, window in
+                            UsageWindowRow(window: window, now: now)
+                        }
+                    }
+                }
+                if group.provider == .claudeCode { claudeCodeCaveat }
             }
         }
+        .foregroundStyle(ColorToken.panelInk.color)
         .padding(.horizontal, DesignTokens.Limits.sidePadding)
         .padding(.bottom, DesignTokens.Limits.bottomPadding)
     }
 
-    /// One provider's heading and everything reported under it.
-    private func providerGroup(
-        _ provider: Provider, windows: [UsageWindow]
-    ) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Limits.providerHeaderMargin) {
-            HStack(spacing: DesignTokens.Limits.providerGap) {
-                ProviderBadge(provider: provider, size: DesignTokens.Limits.providerBadgeSize)
-                Text(provider.displayName)
-                    .font(DesignTokens.Text.rowTitle)
-                    .foregroundStyle(ColorToken.ink900.color)
-                Spacer(minLength: 0)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-
-            VStack(alignment: .leading, spacing: DesignTokens.Limits.bucketSpacing) {
-                // A repeating component: one row per window, never a fixed
-                // layout. Keyed on position, not on the window's name — see
-                // `UsageWindow`.
-                ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                    UsageWindowRow(window: window, now: now)
-                }
-                if provider == .claudeCode {
-                    claudeCodeCaveat
-                }
-            }
-            // Lines up with the heading's text rather than with its badge.
-            .padding(.leading, DesignTokens.Limits.providerIndent)
-        }
-        // The whole Claude Code group is the quietest thing in the panel, not
-        // only its sentence: naming the provider is what the group is for, but
-        // a full-emphasis heading over a permanent "nothing here" would give
-        // the half with no numbers more weight than the half with them.
-        //
-        // Except under Increase Contrast, where it is drawn at full strength.
-        // The spec's 70 % is a de-emphasis, and this element is permanent —
-        // dimming it unconditionally would mean a user who asked the system for
-        // more contrast permanently gets less of it on the one row that never
-        // goes away. The design system's rule is that secondary is promoted,
-        // not that it is promoted everywhere except here.
-        .opacity(
-            provider == .claudeCode && !accessibility.increaseContrast
-                ? DesignTokens.Limits.caveatOpacity : 1)
-    }
-
-    /// The lowest-emphasis element in the panel, and permanent correct
-    /// behaviour rather than a fault: there is no supported way to read Claude
-    /// Code's remaining usage, and AgentBar never contacts Anthropic to find out
-    /// (ADR-0002). No bar, no zero, no error colour, no retry, and no log line.
-    ///
-    /// Present tense throughout — nothing here may read as a transient outage —
-    /// and `Unknown` is not reused, because it is reserved for session state.
-    /// **"Not supported", never "not supported yet".** The provider's name is
-    /// carried by the heading above rather than repeated in the sentence.
     private var claudeCodeCaveat: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
-            HStack(spacing: DesignTokens.Limits.infoGlyphGap) {
-                Button {
-                    showsExplanation.toggle()
-                } label: {
+        VStack(alignment: .leading, spacing: 2) {
+            Button {
+                showsExplanation.toggle()
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Claude Code · Limits not supported")
                     Image(systemName: "info.circle")
-                        .font(.system(size: DesignTokens.Limits.infoGlyphSize))
-                        .foregroundStyle(ColorToken.ink400.color)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(
-                    String(
-                        localized: "About Claude Code limits",
-                        comment: "Accessibility label for the limits explanation"))
-
-                Text(
-                    String(
-                        localized: "Not supported — remaining quota isn't reported",
-                        comment: "Permanent note in the Limits section")
-                )
-                .font(DesignTokens.Text.caption)
-                .foregroundStyle(ColorToken.ink400.color)
-                Spacer(minLength: 0)
+                .frame(minHeight: 24)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Claude Code limits not supported")
+            .accessibilityValue(showsExplanation ? "Expanded" : "Collapsed")
             if showsExplanation {
-                Text(
-                    String(
-                        localized: """
-                            Claude Code provides no supported way to read remaining usage, \
-                            and AgentBar never contacts Anthropic to find out.
-                            """,
-                        comment: "Explanation revealed by the limits info glyph")
-                )
-                .font(DesignTokens.Text.caption)
-                .foregroundStyle(ColorToken.ink400.color)
-                .fixedSize(horizontal: false, vertical: true)
+                Text("Claude Code provides no supported way to read remaining usage.")
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .font(DesignTokens.Text.caption)
+        .foregroundStyle(accessibility.panelSecondary.color)
     }
 }
 
-/// One provider's share of the Limits section.
 struct LimitsGroup: Equatable {
     let provider: Provider
     let windows: [UsageWindow]
@@ -177,27 +114,31 @@ struct UsageWindowRow: View {
     let window: UsageWindow
     let now: Date
 
+    @Environment(\.accessibilityPreferences) private var accessibility
+
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Limits.barSpacing) {
-            HStack(spacing: DesignTokens.Space.small) {
-                Text(window.displayName)
-                    .font(DesignTokens.Text.caption.weight(.medium))
-                    .foregroundStyle(ColorToken.ink900.color)
-                Spacer(minLength: DesignTokens.Space.tiny)
-                if let meta = window.meta(now: now) {
-                    Text(meta)
-                        .font(DesignTokens.Text.caption.monospacedDigit())
-                        .foregroundStyle(ColorToken.ink400.color)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(window.displayName).fontWeight(.semibold)
+                if let reset = window.resetPhrase(now: now) {
+                    Text(reset.capitalisedFirst).foregroundStyle(accessibility.panelSecondary.color)
+                }
+                Spacer(minLength: 0)
+                if let percent = window.usedPercent {
+                    Text("\(percent)% used").monospacedDigit()
                 }
             }
-            // No percentage means no bar at all. A bar drawn at zero would claim
-            // something the provider did not say.
-            if let fraction = window.fractionUsed {
+            .font(DesignTokens.Text.caption)
+            .frame(minHeight: 16)
+            if let fraction = window.fractionUsed, fraction.isFinite {
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(ColorToken.meterTrack.color)
+                        Capsule().fill(ColorToken.panelTrack.color)
                         Capsule()
-                            .fill(ColorToken.meterFill.color)
+                            .fill(
+                                (accessibility.increaseContrast ? ColorToken.panelInk : .panelMeter)
+                                    .color
+                            )
                             .frame(width: proxy.size.width * max(0, min(1, fraction)))
                     }
                 }

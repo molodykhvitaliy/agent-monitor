@@ -164,37 +164,14 @@ nonisolated public enum GlyphFigure {
         }
     }
 
-    /// Whether this state has anything to animate at all.
-    ///
-    /// The timer that drives the status item asks this and nothing else, which
-    /// is what makes "invalidated at rest" a property of the figure rather than
-    /// a rule the controller has to remember.
-    public static func animates(_ state: SessionStateKind) -> Bool {
-        switch state {
-        case .waiting: true
-        case .working: animatesWorking
-        case .idle, .failed, .unknown: false
-        }
-    }
+    /// State changes update the glyph; elapsed time never does.
+    public static func animates(_: SessionStateKind) -> Bool { false }
 
-    /// Whether the Working chase runs in the menu bar.
-    ///
-    /// **Off.** The pulse recruits attention across a room and earns a timer;
-    /// the chase says "an agent is busy", which the panel, the row hairline and
-    /// the fact that the user just started the agent all say already — and it
-    /// would run for most of a working day, as a permanently moving thing in
-    /// peripheral vision. The chase is computed either way, so turning it on is
-    /// this constant and nothing else.
+    /// Retained for source compatibility; all glyph states are static.
     public static let animatesWorking = false
 
-    /// The cycle a state animates over, or `nil` when it does not animate.
-    public static func cycle(for state: SessionStateKind) -> Duration? {
-        switch state {
-        case .waiting: DesignTokens.Motion.waitingPulse
-        case .working: animatesWorking ? DesignTokens.Motion.workingChase : nil
-        case .idle, .failed, .unknown: nil
-        }
-    }
+    /// Retains the static rendering API without allocating animation frames.
+    public static func cycle(for _: SessionStateKind) -> Duration? { nil }
 
     // MARK: - Per state
 

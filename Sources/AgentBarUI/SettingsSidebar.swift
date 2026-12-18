@@ -21,6 +21,7 @@ import SwiftUI
 /// that is usually absent — the one thing a fixed navigation list must not be.
 public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     case notifications
+    case quota
     case quietHours
     case focus
     case sounds
@@ -40,6 +41,8 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .notifications:
             String(localized: "Notifications", comment: "Settings section")
+        case .quota:
+            String(localized: "Quota alerts")
         case .quietHours:
             String(localized: "Quiet Hours", comment: "Settings section")
         case .focus:
@@ -67,6 +70,7 @@ public enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .notifications: "bell"
+        case .quota: "gauge.with.dots.needle.67percent"
         case .quietHours: "moon"
         case .focus: "macwindow"
         case .sounds: "speaker.wave.2"

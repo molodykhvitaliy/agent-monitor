@@ -117,7 +117,7 @@ struct PanelPublicationTests {
         let publications = Publications()
         var observed = 0
         withObservationTracking {
-            observed = model.usage.count
+            observed = model.usage?.windows.count ?? 0
         } onChange: {
             publications.record()
         }

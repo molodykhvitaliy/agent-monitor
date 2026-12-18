@@ -172,12 +172,12 @@ struct StatusItemGlyphTests {
         }
     }
 
-    /// 2200 ms at 8 fps. Eight is enough for a 2.2 s ease and halves the
-    /// wake-ups against twelve.
-    @Test("The Waiting pulse is sampled at 8 fps")
+    /// The historical sampling token remains; no state allocates a cycle.
+    @Test("Waiting keeps one static frame without a cycle")
     func waitingFrameCount() {
         #expect(DesignTokens.Motion.glyphFrameRate == 8)
-        #expect(StatusItemGlyph.frames(for: .waiting).count == 18)
+        #expect(StatusItemGlyph.frames(for: .waiting).count == 1)
+        #expect(StatusItemGlyph.cycle(for: .waiting) == nil)
         #expect(StatusItemGlyph.frameInterval == 0.125)
     }
 
@@ -192,16 +192,15 @@ struct StatusItemGlyphTests {
         }
     }
 
-    /// Three of the five are static. A timer running on an unchanging frame is a
-    /// menu-bar app costing a laptop battery for nothing.
-    @Test("Only Waiting has more than one frame")
+    /// Static cues preserve all state distinctions without recurring work.
+    @Test("Every state is static and keeps a distinct resting frame")
     func onlyWaitingAnimates() {
         for kind in SessionStateKind.allCases {
-            let expected = kind == .waiting
+            let expected = false
             #expect(GlyphFigure.animates(kind) == expected, "\(kind)")
             #expect((StatusItemGlyph.frames(for: kind).count > 1) == expected, "\(kind)")
         }
-        // The chase is computed and left off; turning it on is this constant.
+        // Compatibility helpers cannot re-enable a permanent cycle.
         #expect(GlyphFigure.animatesWorking == false)
     }
 
@@ -209,7 +208,7 @@ struct StatusItemGlyphTests {
     /// than of what the controller remembers.
     @Test("The timer runs only for an animating state, and never under Reduce Motion")
     func timerPolicy() {
-        #expect(StatusItemController.animates(.waiting, reduceMotion: false))
+        #expect(!StatusItemController.animates(.waiting, reduceMotion: false))
         #expect(!StatusItemController.animates(.waiting, reduceMotion: true))
         #expect(!StatusItemController.animates(nil, reduceMotion: false))
         for kind in [SessionStateKind.idle, .failed, .unknown, .working] {
@@ -229,7 +228,7 @@ struct StatusItemGlyphTests {
         #expect(
             !StatusItemController.animates(.waiting, reduceMotion: false, isOnScreen: false),
             "the pulse runs where nobody can see it")
-        #expect(StatusItemController.animates(.waiting, reduceMotion: false, isOnScreen: true))
+        #expect(!StatusItemController.animates(.waiting, reduceMotion: false, isOnScreen: true))
     }
 
     /// Nothing running takes the resting glyph rather than no glyph: a status
