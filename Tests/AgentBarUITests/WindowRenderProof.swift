@@ -77,6 +77,30 @@ extension RenderProof {
         }
     }
 
+    @Test("Quota navigation reaches the same section in new and already-open settings windows")
+    func coldQuotaDestination() async throws {
+        let model = SettingsModel(services: Self.previewedSettings())
+        let controller = SettingsWindowController(model: model)
+        controller.show(section: .quota)
+        defer { controller.close() }
+        let window = try #require(controller.renderedWindow)
+        try await Self.shootWindow(window, named: "settings-window-quota-cold")
+        #expect(model.section == .quota)
+        #expect(Set(model.preferences.quotaCells.keys) == Set(QuotaAlertKind.allCases))
+        let quota = try #require(Self.scrollOffset(in: window))
+        model.show(.notifications)
+        try await Self.shootWindow(window, named: "settings-window-notifications-after-quota")
+        let notifications = try #require(Self.scrollOffset(in: window))
+        #expect(abs(quota - notifications) > 100)
+
+        controller.show(section: .quota)
+        try await Self.shootWindow(window, named: "settings-window-quota-already-open")
+        #expect(controller.renderedWindow === window)
+        #expect(model.section == .quota)
+        let reopened = try #require(Self.scrollOffset(in: window))
+        #expect(abs(reopened - quota) <= 1)
+    }
+
     /// How far the settings form has been scrolled, in points from the top.
     ///
     /// Read off the `NSScrollView` SwiftUI builds under the `Form`, because the
@@ -132,6 +156,11 @@ extension RenderProof {
                         soundID: StubSettingsServices.defaultSoundID(for: verb))
                 }
             })
+        // The form omits an entire alert row when its preference is absent.
+        for kind in QuotaAlertKind.allCases {
+            services.stored.quotaCells[kind] = QuotaAlertCell(
+                isEnabled: true, soundID: StubSettingsServices.quotaSound.id, problem: nil)
+        }
         services.caffeineIndicator = CaffeineIndicator(
             setting: .whileWorking, isHolding: true, workingSessionCount: 2)
         services.diagnosticsReport = Self.diagnostics

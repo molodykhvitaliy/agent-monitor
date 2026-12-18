@@ -12,7 +12,14 @@ enum RateLimitMapping {
     /// Flattens a rate-limits response into ordered windows.
     static func windows(from response: GetAccountRateLimitsResponse) -> [QuotaWindow] {
         buckets(in: response)
-            .flatMap(windows(in:))
+            .flatMap { key, bucket in
+                [
+                    bucket.primary.map { quotaWindow($0, role: .primary, key: key, in: bucket) },
+                    bucket.secondary.map {
+                        quotaWindow($0, role: .secondary, key: key, in: bucket)
+                    },
+                ].compactMap { $0 }
+            }
             .filter(\.isInformative)
     }
 
@@ -29,35 +36,32 @@ enum RateLimitMapping {
     /// rather than by anything meaningful: the alternatives — usage, window
     /// length — all reorder rows as the numbers move, which is the same problem
     /// wearing a better excuse.
-    private static func buckets(in response: GetAccountRateLimitsResponse) -> [RateLimitSnapshot] {
+    private static func buckets(
+        in response: GetAccountRateLimitsResponse
+    ) -> [(String?, RateLimitSnapshot)] {
         if let keyed = response.rateLimitsByLimitId, !keyed.isEmpty {
-            return keyed.sorted { $0.key < $1.key }.map(\.value)
+            return keyed.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         }
-        return [response.rateLimits]
-    }
-
-    /// A bucket's windows, primary first.
-    ///
-    /// Primary before secondary is the server's own ordering and it happens to
-    /// be shortest-first, which is what the design mocked: a five-hour window
-    /// above a weekly one. Nothing sorts by duration, because a bucket whose
-    /// windows arrived the other way round would then be silently reordered
-    /// against what Codex itself shows.
-    private static func windows(in bucket: RateLimitSnapshot) -> [QuotaWindow] {
-        [bucket.primary, bucket.secondary].compactMap { window in
-            window.map { quotaWindow($0, in: bucket) }
-        }
+        return [(nil, response.rateLimits)]
     }
 
     private static func quotaWindow(
-        _ window: RateLimitWindow, in bucket: RateLimitSnapshot
+        _ window: RateLimitWindow, role: QuotaWindow.Role, key: String?,
+        in bucket: RateLimitSnapshot
     ) -> QuotaWindow {
-        QuotaWindow(
+        var result = QuotaWindow(
             limitName: nonEmpty(bucket.limitName),
-            limitId: nonEmpty(bucket.limitId),
+            limitId: bucket.limitId,
+            bucketKey: key,
+            role: role,
             windowDuration: duration(minutes: window.windowDurationMins),
             fractionUsed: fraction(usedPercent: window.usedPercent),
             resetsAt: resetDate(unixSeconds: window.resetsAt))
+        if (0...100).contains(window.usedPercent) {
+            result.measuredPercent = Int(window.usedPercent)
+        }
+        result.plan = bucket.planType
+        return result
     }
 
     /// A percentage as a fraction, clamped.

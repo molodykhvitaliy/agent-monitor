@@ -30,57 +30,6 @@ public final class MenuBarController {
     /// collapses into one reading.
     static let pushCoalescingInterval: Duration = .milliseconds(150)
 
-    /// How long an open panel goes on asking for fresh subscription limits.
-    ///
-    /// > **The panel does not close by itself, and this is what stands in for
-    /// > that.** `hidesOnDeactivate` is false and the panel is never key on the
-    /// > mouse path, so switching apps, changing Space or walking away all leave
-    /// > it on screen — verified against the running app. Only a click closes
-    /// > it. Without a bound, "ask while the user is watching" would be a child
-    /// > process a minute for as long as a forgotten panel stays up, which is a
-    /// > poll wearing a justification it no longer has
-    /// > ([tos-boundary.md](tos-boundary.md)).
-    /// >
-    /// > Five minutes is generous for watching a bar move and short enough that
-    /// > a panel nobody is looking at costs nothing beyond it. Past the window
-    /// > the panel keeps *showing* whatever the background interval brings in;
-    /// > it only stops asking.
-    static let watchingWindow: Duration = .seconds(5 * 60)
-
-    /// What the open-panel clock should do on this tick.
-    enum Tick: Sendable, Hashable {
-        /// The panel is not on screen. Whatever the timer believes, the open
-        /// clock has no business running.
-        case retire
-        /// Open and inside the watching window: show the last reading, ask for
-        /// the next.
-        case watch
-        /// Open and past it: show, ask for nothing.
-        case show
-    }
-
-    /// The whole of the open clock's decision, as a function of what is true
-    /// rather than of what the controller remembers.
-    ///
-    /// > **`isVisible` is asked, not assumed.** The timer's mode and `openedAt`
-    /// > are controller state, and every *deliberate* dismissal clears them —
-    /// > but AppKit can take a panel off screen without going through any of
-    /// > them, `NSApp.hide` being the one this project reaches for when the
-    /// > settings window closes. State that only tracks the paths we wrote is
-    /// > state that silently stops being true, and here it would keep the
-    /// > watching leg spawning a child a minute with nothing on screen: exactly
-    /// > the pattern the five-minute window exists to prevent, reached around it.
-    ///
-    /// A pure decision on the type so it can be tested — `MenuBarController`
-    /// itself needs a real status bar, and no test builds one.
-    static func tick(isVisible: Bool, openFor elapsed: Duration?) -> Tick {
-        guard isVisible, let elapsed else { return .retire }
-        // A negative elapsed cannot come from `ContinuousClock`, but the guard
-        // is free and a clock that ran backwards would otherwise watch for ever.
-        guard elapsed >= .zero, elapsed < watchingWindow else { return .show }
-        return .watch
-    }
-
     /// How often the first-run flow re-reads the install reports while an
     /// install step is on screen.
     ///
@@ -143,30 +92,14 @@ public final class MenuBarController {
     /// Reached by `MenuBarController+Clock`.
     var pushPending = false
     private var screenObserver: NSObjectProtocol?
-    /// The open in flight, between deciding to open and the panel appearing.
-    ///
-    /// `toggle` reads `panel.isVisible` synchronously and shows one actor hop
-    /// later, so without this a second click inside that window sees a panel
-    /// that is not visible *yet*, starts its own open, and the click that was
-    /// meant to close leaves it open — the defect this file just fixed, reached
-    /// by a different road.
-    ///
-    /// Held as the `Task` rather than as a flag, because a flag has no way out.
-    /// This app is `LSUIElement` and **Quit lives only in the panel's footer**,
-    /// so a click silently dropped for ever is an app that cannot be opened *or*
-    /// closed except through Activity Monitor. A second click cancels the open
-    /// instead of being swallowed, and a third starts a fresh one.
+    var surfaceObservers: [NSObjectProtocol] = []
+    var screensAreAsleep = false
+    var tickRunning = false
+    var isRunning = false
+    /// The cancellable open between the click and the first fresh snapshot.
+    /// A second click abandons it; stop cancels it before releasing the panel,
+    /// so a late read cannot show a window or restart a clock after teardown.
     private var openTask: Task<Void, Never>?
-    /// When the panel went on screen, on a monotonic clock.
-    ///
-    /// `ContinuousClock`, never `Date`: `TimeSource` states the rule this
-    /// project follows — a wall clock moves when NTP corrects it or the user
-    /// changes the date, and an interval measured across that correction is
-    /// wrong in the direction that matters here, leaving the watching window
-    /// open indefinitely.
-    /// Reached by `MenuBarController+Clock`.
-    var openedAt: ContinuousClock.Instant?
-
     /// Two seams rather than one: the panel and the settings window need
     /// different things from the assembly.
     public init(
@@ -185,6 +118,8 @@ public final class MenuBarController {
     private(set) var onboardingState: OnboardingState
 
     public func start() {
+        guard !isRunning else { return }
+        isRunning = true
         let statusItem = StatusItemController { [weak self] button, takingKeyFocus in
             self?.toggle(from: button, takingKeyFocus: takingKeyFocus)
         }
@@ -194,14 +129,18 @@ public final class MenuBarController {
             content: PanelView(
                 model: model,
                 onSettings: { [weak self] in self?.showSettings() },
-                onQuit: { NSApp.terminate(nil) }
+                onQuit: { NSApp.terminate(nil) },
+                onContentHeightChange: { [weak self] height in
+                    self?.panel?.contentHeightDidChange(height)
+                }
             )
             .environment(\.accessibilityPreferences, AccessibilityPreferences.shared),
             onDismiss: { [weak self] in
+                self?.statusItem?.setHighlighted(false)
                 self?.model.isOnScreen = false
-                self?.openedAt = nil
                 self?.scheduleTimer(open: false)
-            })
+            },
+            onVisibilityChange: { [weak self] in self?.surfaceVisibilityDidChange() })
 
         // The menu bar can move to another display while the panel is open.
         screenObserver = NotificationCenter.default.addObserver(
@@ -212,8 +151,11 @@ public final class MenuBarController {
             MainActor.assumeIsolated {
                 guard let self, let button = self.statusItem?.button else { return }
                 self.panel?.reposition(under: button)
+                self.surfaceVisibilityDidChange()
             }
         }
+
+        observeSurfaceVisibility()
 
         scheduleTimer(open: false)
         Task { await refresh(includingIntegrations: true) }
@@ -224,6 +166,8 @@ public final class MenuBarController {
     }
 
     public func stop() {
+        // Hiding emits an occlusion callback; it must not restart a clock.
+        isRunning = false
         // Before anything else: an open in flight would otherwise resume after
         // teardown, show a panel this method has already released, and re-arm
         // the timer it just invalidated.
@@ -243,13 +187,15 @@ public final class MenuBarController {
         // showing. This is the one path where "shown once" means "shown once
         // properly".
 
-        openedAt = nil
         timer?.invalidate()
         timer = nil
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
             self.screenObserver = nil
         }
+        let centre = NSWorkspace.shared.notificationCenter
+        for observer in surfaceObservers { centre.removeObserver(observer) }
+        surfaceObservers.removeAll()
         panel?.hide()
         model.isOnScreen = false
         panel = nil
@@ -314,8 +260,8 @@ public final class MenuBarController {
             return
         case .closePanel:
             panel.hide()
+            statusItem?.setHighlighted(false)
             model.isOnScreen = false
-            openedAt = nil
             scheduleTimer(open: false)
             return
         case .openPanel:
@@ -338,15 +284,14 @@ public final class MenuBarController {
                 return
             }
             panel.show(from: button, takingKeyFocus: takingKeyFocus)
-            model.isOnScreen = true
-            openedAt = ContinuousClock().now
+            statusItem?.setHighlighted(panel.isVisible)
             openTask = nil
-            scheduleTimer(open: true)
+            surfaceVisibilityDidChange()
             statusItem?.update(from: model.snapshot)
             // Now that the panel is up: the reading takes a second or two to
             // land, and asking at the moment of opening is what makes it arrive
             // while the panel is still on screen rather than after it closes.
-            await model.watchUsage()
+            await model.usagePanelOpened()
             // Reports touch the disk, so they follow the panel rather than
             // delaying it. They are re-read here and never on a timer: the drift
             // they find only resurfaces if something asks.
@@ -367,12 +312,12 @@ public final class MenuBarController {
     /// for. The panel closes first: it is a transient surface and would be
     /// dismissed by the window taking focus anyway, so doing it deliberately
     /// avoids a frame of both being on screen.
-    public func showSettings() {
+    public func showSettings(section: SettingsSection? = nil) {
         panel?.hide()
+        statusItem?.setHighlighted(false)
         model.isOnScreen = false
-        openedAt = nil
         scheduleTimer(open: false)
-        settingsWindow.show()
+        settingsWindow.show(section: section)
     }
 
     /// Opens the panel because the user clicked a notification.

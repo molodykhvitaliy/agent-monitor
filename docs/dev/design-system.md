@@ -3,13 +3,42 @@
 The committed token set for AgentBar's interface: colour, typography, spacing,
 radii, material, iconography and the state-shape language, in light and dark.
 
-This file is the **normative** record. It was extracted from the Claude Design
-canvas produced against [design-brief.md](design-brief.md); the canvas and its
-HTML references live outside the repository, so anything not written down here
-is not available to an implementer. Step 06 builds the panel from this file and
-[design-spec.md](design-spec.md) and should need no further visual decisions.
+Use this token set with [the interface specification](design-spec.md).
+The r4 section governs the native panel wherever it differs from the original
+August 2026 [design brief](design-brief.md) and canvas tables below.
 
-**Extracted:** 2026-08-18, step 05.
+---
+
+## Soft minimalist target r4
+
+The native panel uses the following sRGB values. Panel-specific roles keep the
+warm light and neutral graphite palettes independent of system Settings controls.
+
+| Role | Light | Dark |
+|---|---|---|
+| Panel / hover fill | `#fcfaf5` / `#f3f1e9` | `#282a2e` / `#2e3136` |
+| Primary / secondary text | `#292c29` / `#5e625a` | `#eff0f2` / `#b8bcc3` |
+| Section divider / panel border | `#deded3` | `#42464d` |
+| Waiting text / row fill | `#765316` / `#f5ead1` | `#e9c987` / `#40382b` |
+| Failed text / fill | `#8d4441` / `#f7e9e3` | `#f0b0a7` / `#463532` |
+| Working accent / connected dot | `#365d74` / `#47684e` | `#b0cfe4` / `#abc1b1` |
+| Usage fill / track | `#65816e` / `#dedfd4` | `#a0afbf` / `#444951` |
+| Focus ring | `#335f82` | `#acd0ee` |
+| Codex tile / mark | `#292e34` / white | `#cbced2` / `#101518` |
+| Claude Code tile / mark | `#ead4c3` / `#743d29` | `#593f33` / `#f0c2a4` |
+
+The opaque 380 pt panel has a 17 pt corner radius, a 1 pt border and one
+exterior shadow. The header insets are 16 pt top, 17 pt horizontal and 13 pt
+bottom. Session rows have an 8 pt inset, 9 pt corners, a 25 pt provider tile
+with 7 pt corners and a 10 pt gap before the text. Cap the scrolling session
+list at 340 pt. System type sizes are 18 pt for the title, 13 pt for project
+names, 12 pt for provider names and prose detail, and 11 pt for metadata.
+Working commands use 11 pt monospaced type. Durations use tabular figures.
+
+Increase Contrast promotes supporting text, borders and meter fill to primary
+ink. The row focus ring uses the panel focus colour. AppKit handles selection
+of the menu-bar template. The panel remains opaque under Reduce Transparency.
+See [interaction and motion](design-spec.md#soft-minimalist-target-r4).
 
 ---
 
@@ -19,10 +48,9 @@ The canvas is HTML, so its measurements are CSS pixels. The panel is 380 px
 wide there and 380 **pt** wide in AppKit: read every length in this file as
 points, one for one.
 
-Colours were authored in OKLCH. Both forms are given — OKLCH is the source of
-truth for a redraw, the sRGB hex is what an asset catalog stores. The hexes here
-were computed from the OKLCH values rather than copied, and agree with the
-canvas's own table to within one unit per channel.
+The original canvas tables below give OKLCH and sRGB values for shared roles.
+For panel colours, tints, hover, meter and focus use the
+[r4 sRGB values](#soft-minimalist-target-r4).
 
 **UI copy is English** (CLAUDE.md). The canvas was drafted in Russian; that is a
 mockup artefact and carries no weight. The English strings are in
@@ -299,22 +327,8 @@ of that range.
 
 ## Material
 
-The panel is tinted translucent glass.
-
-- `.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))`, or an
-  `NSVisualEffectView` with `material: .popover`, `blendingMode: .behindWindow`
-  where more control is needed.
-- What the canvas actually painted, for reference and for the flat fallback: a
-  vertical gradient from white 85 % to white 72 % in light, and from
-  `rgb(50 50 56)` 82 % to `rgb(26 26 32)` 88 % in dark. The light one grows
-  *more* transparent downward and the dark one *less* — nobody would guess that
-  from the material name, and it is what gives the panel its weight at the
-  bottom edge.
-- Hairline border, 1 pt: white at 60 % in light, white at 12 % in dark.
-- Inner top highlight, 1 pt of white at 60 % (light) / 8 % (dark). Optional
-  polish; drop it before fighting it.
-- Shadow: `0 20 50` at black 18 % in light, black 55 % in dark. The popover's own
-  shadow may make this redundant — do not stack two.
+The panel clips an opaque `panelSurface` fill to 17 pt corners. One inset
+`panelLine` border follows the outline. The window supplies the exterior shadow.
 
 ### Accessibility settings
 
@@ -328,20 +342,11 @@ toggling the setting, not by reading the code.
 
 | System Settings | Property | Behaviour |
 |---|---|---|
-| **Reduce Transparency** | `accessibilityDisplayShouldReduceTransparency` | replace the material with a flat `surface` fill at the same radius. Never lose the panel or its contrast. |
-| **Increase Contrast** | `accessibilityDisplayShouldIncreaseContrast` | thicken the hairline and promote secondary text `ink600` → `ink900`. Do not add heavier shadows. |
-| **Reduce Motion** | `accessibilityDisplayShouldReduceMotion` | no row insert or remove animation; cross-fade instead of slide. |
+| **Reduce Transparency** | `accessibilityDisplayShouldReduceTransparency` | Keep the opaque panel fill. |
+| **Increase Contrast** | `accessibilityDisplayShouldIncreaseContrast` | Promote secondary panel text, lines and meter fills to primary ink. Thicken 1 pt lines to 1.5 pt. |
+| **Reduce Motion** | `accessibilityDisplayShouldReduceMotion` | Stop the Working arc, suppress row animations and use a cross-fade for panel entry. |
 
-Two more, outside the three the brief names, that this design has to survive
-because a menu-bar panel is small type on glass:
-
-- **Increase Contrast also drops the row tints' legibility.** Raise each wash by
-  roughly half again rather than removing it — the tint is half of how a waiting
-  row is recognised. Light: waiting 16 %, failed 12 %, unknown 12 %. Dark: waiting
-  24 %, failed 20 %, unknown 18 %.
-- **Larger text.** Nothing here uses Dynamic Type, and AppKit does not offer it
-  for a status-item panel, so the type scale is fixed. That is a known limit, not
-  an oversight; the panel's own minimum is 11 pt for exactly this reason.
+The panel uses a fixed type scale with an 11 pt minimum.
 
 ---
 
@@ -349,9 +354,9 @@ because a menu-bar panel is small type on glass:
 
 ### Provider badge
 
-26 × 26 pt, radius 7, filled with the provider colour, glyph centred at 14 pt.
-Claude Code is a four-point sparkle inscribed in 54 % of the badge. Codex is a
-literal `</>` in SF Mono, 12 pt bold, −1 pt tracking.
+Panel tiles are 25 × 25 pt with a 7 pt radius. Claude Code uses a four-point
+sparkle at 54% of the tile size. Codex uses `</>` in bold monospaced type
+at 46% of the tile size.
 
 > **Corrected in step 06.** This paragraph used to describe the sparkle as "two
 > rounded bars crossed at 45°, 3 pt thick with 1.5 pt caps", and two rectangular
@@ -384,13 +389,10 @@ and the menu bar, the notification art and the app icon finally agree about what
 AgentBar looks like. The apex is the **state node**: the only element that
 changes, so the eye has a fixed frame of reference and one moving part.
 
-Geometry is in [design-spec.md](design-spec.md#status-item) and, normatively, in
-`GlyphFigure` — which is where every renderer reads it from. There are three:
-an AppKit template image for the status item, a SwiftUI canvas for the panel
-header and the onboarding, and a gradient square for the notification
-attachment. They share the numbers rather than each holding a copy, because
-drift between them would be invisible until somebody put the surfaces side by
-side.
+[Status item geometry](design-spec.md#status-item) comes from `GlyphFigure`.
+The menu bar, 20 pt panel header mark and 25 pt quiet mark share cached
+`StatusItemGlyph` template images. Tint the panel copies at the point of use.
+The notification attachment has its own gradient background.
 
 ### App icon and logo
 
@@ -428,74 +430,36 @@ to a tile with no mark on it, and only the layers say so.
 
 ## Motion
 
-Animation exists to communicate three things and nothing else:
+Shapes, text and contrast communicate the complete state at rest. The menu bar,
+session rows, empty view and setup card stay static between changes.
 
-1. **a state changed** — the transition between glyph states,
-2. **where something came from** — the panel and the onboarding drop from the top,
-3. **that a process is alive** — the working hairline, the waiting pulse.
+The only repeating panel motion is the header's 10 pt Working ring.
+`WorkingIndicator` draws a 1.5 pt track and quarter arc. A single Core Animation
+rotation advances the arc in eight discrete steps per second without driving
+SwiftUI layout. It runs while a worker exists, the panel is on screen and
+Reduce Motion is off. Remove the keyed rotation when any condition stops
+holding or the view is dismantled. The track and text remain readable at rest.
 
-Anything that does not do one of those is decoration and does not ship. Five
-prohibitions, because each one is a thing that gets reached for:
-
-- **No rotating spinner.** A spinner claims a duration the app does not know.
-  The indeterminate sweep claims only "alive", which is true.
-- **No bouncing Dock icon.** `LSUIElement`; there is no Dock tile.
-- **No flashing faster than 2 Hz.** An accessibility hazard, and it reads as an
-  error even when it is not.
-- **Nothing decorative longer than 400 ms.**
-- **Nothing animating while its surface is closed.** Timers sleep with the panel.
-
-Every duration and curve lives in `DesignTokens.Motion`; no view spells either.
+`DesignTokens.Motion` supplies the event-driven transitions below.
 
 | Token | Duration | Where |
 |---|---|---|
 | `drop` | 600 ms | a surface arriving from the top |
 | `rise` | 400 ms | a step change, a result line |
-| `stateInto` / `stateBack` | 280 / 320 ms | a glyph state gaining or losing fill |
-| `micro` | 180 ms | button feedback, the collapse into Failed |
-| `crossFade` | 150 ms | the Reduce Motion substitute for all of the above |
-| `waitingPulse` | 2200 ms | the menu-bar ring |
-| `workingChase` | 1500 ms | the menu-bar nodes — computed, and **off** |
-| `hairlineSweep` | 2400 ms | the working row's progress hairline |
-| `meterSweep` | 3400 ms | the limits meters |
-| `dashCrawl` | 4000 ms | the unknown state's dashed links |
-| `breathe` | 3000 ms | the `allQuiet` rings, the onboarding pointer |
+| `stateInto` / `stateBack` | 280 / 320 ms | bounded state transitions |
+| `micro` | 180 ms | button feedback |
+| `crossFade` | 150 ms | the Reduce Motion substitute |
 
-`crossFade` is deliberately the same 150 ms as
-`AccessibilityPreferences.rowAnimation`, so a cross-fade is one duration in the
-app rather than two that nearly agree.
+The old loop tokens and phase-rendering helpers remain available for source
+compatibility and historical rendering tests; they authorize no running cycle.
+`AccessibilityPreferences.runsCyclicalMotion` is false for every system setting.
+`GlyphFigure.animates` is false, `cycle(for:)` is nil and each status image has
+one cached resting frame. The menu-bar animation timer therefore never starts.
+The header ring has its own visibility and Reduce Motion checks.
 
-**Two curves for two kinds of loop, and picking the wrong one is visible.**
-`cycle` (ease-in-out) is for a loop that **returns** — a pulse, a breathe, a
-glow — and is always paired with `autoreverses: true`, so the value comes back
-the way it went and the loop point is not a seam. `traverse` (linear) is for a
-loop that **wraps**: the working hairline leaves one edge and re-enters from the
-other, and a wrapping loop restarts at its beginning rather than reversing.
-Ease-in-out puts the slowest part of the motion on both sides of that restart and
-the fastest in the middle, so the sweep crawls out of the left edge, races
-across, crawls to a halt at the right and reappears — a stutter, not a loop.
-Constant velocity is the only thing with no seam, and the travel has to start and
-end **off** the track, or the element pops into existence wherever the cycle
-begins. Both halves were wrong in the first build of the hairline and both had to
-change; `MotionTokenTests` pins the curve by its property — `value(at: t) == t` —
-rather than by its name.
-
-**Two rules that are easy to lose.** Every cyclical indicator owes a *static*
-appearance that carries the same fact its motion does — a working row under
-Reduce Motion still has to look different from an idle one, which is why the
-hairline becomes a 40 % fill at the left rather than disappearing or freezing
-mid-sweep. And **no animation is load-bearing**: Reduce Motion, a sleeping
-timer, an offscreen render and a profiler run all produce the static frame, so
-anything only visible once an animation has run is a thing that is sometimes
-missing.
-
-Reduce Motion is read through `AccessibilityPreferences` — `entranceAnimation`,
-`stepAnimation`, `runsCyclicalMotion` and `stagger(_:)` — and never by a view
-directly, so no surface has to remember the rule.
-
-The status item runs **one** timer, at 8 fps, only while the aggregate state has
-something to animate, and never at all under Reduce Motion. 8 fps is enough for a
-2.2 s ease and halves the wake-ups against 12.
+Reduce Motion is observed through `AccessibilityPreferences`; entrance, step and
+stagger helpers still honor it. No animation is load-bearing: the static frame
+must carry the complete status even before a transition or with all motion off.
 
 ## Elevation
 
@@ -506,25 +470,20 @@ Four levels, expressed as **fill and hairline, never as a blur radius**.
 | 0 | Flat | no fill change; hairline dividers only | list rows, dividers |
 | 1 | Card | `surface` on `canvas`, 1 pt `hairline`, radius `card` | settings sections, the integration card |
 | 2 | Above content | `surface`, hairline, radius `panel`. **System shadow only** | a popover inside a window, a sheet |
-| 3 | Above the window | the material, radius `panel`. **System shadow only** | the menu-bar panel, the onboarding, a banner |
+| 3 | Above the window | Opaque panel fill, 17 pt corners and system shadow | Menu-bar panel and its setup card |
 
 Levels 2 and 3 are surfaces macOS already shadows. Drawing a second shadow under
 one of them is the mistake the Material section warns about, and it is what a
 mock inevitably shows, because a browser has no window server to do it for free.
 
-Gradients follow the same discipline. v2 uses one in exactly three places — the
-panel's waiting wash, the notification attachment art, and the working
-hairline's sweep. Everywhere else, a flat token. **A gradient that does not
-carry state is decoration.**
+Waiting and Failed use flat row fills. The header carries the Working cue.
+The notification attachment retains its gradient.
 
 ## How this reaches the code
 
-Step 06 landed the tokens as:
-
-- a `ColorToken` enum in `AgentBarUI` holding all twenty-one colours by the names in
-  the tables above, each a dynamic `NSColor` with a light and a dark value;
-- a `DesignTokens` enum exposing spacing, radii and the type roles, so no view
-  carries a bare number.
+`ColorToken` in `AgentBarUI` resolves light and dark values through dynamic
+`NSColor` instances. `DesignTokens` provides shared spacing, radii, dimensions
+and text roles. The `panel` colour roles apply to the native menu-bar panel.
 
 > **Not an asset catalog, which is what this document originally asked for.**
 > SwiftPM copies an `.xcassets` into a resource bundle **without running

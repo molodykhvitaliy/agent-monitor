@@ -51,25 +51,15 @@ struct AccountDecodingTests {
         #expect(!String(describing: response).contains("@"))
     }
 
-    /// Never rendered — the design's answer to absent data is absence — but the
-    /// question "why is the Limits section empty?" has to have an answer in the
-    /// log.
-    @Test(
-        "Each account kind explains itself when there are no limits to show",
-        arguments: [
-            ("account-chatgpt", nil as String?),
-            ("account-none", "no account is signed in to Codex"),
-        ])
-    func explainsWhyLimitsAreUnavailable(fixture: String, expected: String?) throws {
-        let response = try Fixtures.decode(GetAccountResponse.self, fixture)
-        #expect(response.limitsUnavailableReason == expected)
-    }
-
-    @Test(
-        "An account with no plan limits says so", arguments: ["account-api-key", "account-bedrock"])
-    func explainsAnAccountWithoutPlanLimits(fixture: String) throws {
-        let reason = try Fixtures.decode(GetAccountResponse.self, fixture).limitsUnavailableReason
-        #expect(reason?.contains("no plan limits") == true)
+    @Test("Current account decoding drops user ID and workspace name")
+    func dropsCurrentAccountIdentity() throws {
+        let payload = #"""
+            {"account":{"type":"chatgpt","planType":"pro","email":"a@example.com",
+            "workspaceName":"discard-workspace"},"userId":"discard-user","requiresOpenaiAuth":true}
+            """#
+        let response = try JSONDecoder().decode(GetAccountResponse.self, from: Data(payload.utf8))
+        #expect(response.account == .chatgpt(ChatgptAccount(planType: .pro, type: "chatgpt")))
+        #expect(!String(describing: response).contains("discard-"))
     }
 
     @Test("Token usage decodes, populated and empty")
@@ -120,11 +110,35 @@ struct AccountDecodingTests {
         #expect(!described.contains("thr_"))
     }
 
+    @Test("Spend units can be absent, known or new without changing the quota window")
+    func toleratesSpendUnits() throws {
+        let decoder = JSONDecoder()
+        func unit(_ field: String) throws -> SpendControlUnit? {
+            let payload = """
+                {"rateLimits":{"primary":{"usedPercent":27,"windowDurationMins":300},
+                "individualLimit":{"limit":"unlimited","remainingPercent":100,
+                "resetsAt":1700000000,"used":"4"\(field)}}}
+                """
+            let response = try decoder.decode(
+                GetAccountRateLimitsResponse.self, from: Data(payload.utf8))
+            #expect(RateLimitMapping.windows(from: response).map(\.measuredPercent) == [27])
+            return try #require(response.rateLimits.individualLimit).unit
+        }
+
+        #expect(try unit("") == nil)
+        #expect(try unit(#","unit":"credit""#) == .credit)
+        #expect(try unit(#","unit":"usd""#) == .usd)
+        #expect(try unit(#","unit":"other""#) == .unrecognised("other"))
+    }
+
     @Test("A plan this build has never heard of keeps its name")
     func toleratesAnUnknownPlan() {
         #expect(PlanType(rawValue: "plus") == .plus)
         #expect(PlanType(rawValue: "edu_plus") == .eduPlus)
         #expect(PlanType(rawValue: "edu_pro") == .eduPro)
+        #expect(PlanType(rawValue: "hc_consumption") == .hcConsumption)
+        #expect(PlanType(rawValue: "law") == .law)
+        #expect(PlanType(rawValue: "finserv") == .finserv)
         #expect(PlanType(rawValue: "not_a_plan") == .unrecognised("not_a_plan"))
         // `unknown` is a value the server sends; `unrecognised` is one we did
         // not recognise. Collapsing them would lose the difference.

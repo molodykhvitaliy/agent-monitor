@@ -17,12 +17,8 @@ public enum CodexDecodingError: Error, Sendable, Hashable, CustomStringConvertib
 
 /// One Codex hook payload, read field by field.
 ///
-/// Read exactly as defensively as the Claude Code payload is, and for the same
-/// reason: every optional field is optional because the platform documents it as
-/// conditional, and every field is type-checked rather than cast, so a field
-/// that changes shape in a later release makes this payload less informative
-/// rather than making it fail. Only the three fields that say *which session did
-/// something* are required.
+/// Only the event, session and working directory are required. Type-check
+/// everything else so that missing or changed metadata degrades independently.
 struct CodexHookPayload: Sendable {
     /// The event, when it is one AgentBar knows; `nil` for anything else, which
     /// is ignored rather than refused.
@@ -31,9 +27,7 @@ struct CodexHookPayload: Sendable {
     let sessionId: String
     let cwd: String
     let turnId: String?
-    /// Codex sends the model on every event, which Claude Code does not — its
-    /// only carrier there is `SessionStart`, an event that takes no `http`
-    /// handler.
+    /// The common fields list includes a model, but SessionEnd can omit it.
     let model: String?
     let toolName: String?
     let toolInput: JSONValue?

@@ -43,6 +43,8 @@ ROOTS = [
 # records that we decline it.
 SUPPRESSED_FIELDS = {
     "ChatgptAccount.email": "AgentBar never holds the account's identity.",
+    "ChatgptAccount.workspaceName": "AgentBar does not display account workspace names.",
+    "GetAccountResponse.userId": "AgentBar never holds the account's identity.",
     "GetAccountRateLimitsResponse.accountId": (
         "AgentBar never holds the account's identity."
     ),
@@ -52,6 +54,7 @@ SUPPRESSED_FIELDS = {
     "GetAccountTokenUsageResponse.threadUsage": (
         "AgentBar shows what is left, never what was spent."
     ),
+    "RateLimitSnapshot.normalModelSlug": "Quota windows use the metered bucket identity.",
 }
 
 HEADER = """\

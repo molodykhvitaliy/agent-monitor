@@ -46,6 +46,9 @@ final class StubSettingsServices: SettingsServices {
     /// input to this window that AgentBar does not control the length of.
     var userSoundChoices: [SoundChoice] = []
 
+    static let quotaSound = SoundChoice(
+        id: "AgentBar Quota.aiff", name: "AgentBar Quota", group: .bundled, isPlayable: true)
+
     func soundChoices() -> [SoundChoice] {
         [
             SoundChoice(
@@ -58,7 +61,7 @@ final class StubSettingsServices: SettingsServices {
                     id: Self.defaultSoundID(for: $0),
                     name: Self.defaultSoundID(for: $0).replacingOccurrences(of: ".aiff", with: ""),
                     group: .bundled, isPlayable: true)
-            } + userSoundChoices
+            } + [Self.quotaSound] + userSoundChoices
     }
 
     static func defaultSoundID(for verb: NotificationVerb) -> String {
@@ -80,6 +83,10 @@ final class StubSettingsServices: SettingsServices {
     func openSystemNotificationSettings() {}
     func chooseApplication() async -> FocusApplication? { chosenApplication }
     var testResult = TestNotificationResult(text: "Sent 5 test notifications", isFault: false)
+
+    func testQuota(_ kind: QuotaAlertKind) async -> TestNotificationResult {
+        TestNotificationResult(text: "Sent test", isFault: false)
+    }
 
     func sendTestNotifications(for provider: Provider) async -> TestNotificationResult {
         tested.append(provider)

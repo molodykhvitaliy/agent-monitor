@@ -98,7 +98,15 @@ final class StubServices: PanelServices {
         return result
     }
 
-    func usageWindows() async -> [UsageWindow] { storedWindows }
+    var storedUsageStatus: UsageReport.Status = .fresh
+    var storedUsageTime: Date?
+
+    func usageReport() async -> UsageReport? {
+        guard let provider = storedWindows.first?.provider else { return nil }
+        return UsageReport(
+            provider: provider, status: storedUsageStatus, takenAt: storedUsageTime,
+            windows: storedWindows)
+    }
 
     /// Counted rather than ignored: this is the whole of the "limits refresh
     /// while you are looking" feature at the seam, and the default

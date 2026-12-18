@@ -6,6 +6,26 @@ Verified facts about the extension surfaces AgentBar builds on.
 references; §3 re-synced from the shipped App Server schema)
 **Verified against:** Claude Code `2.1.258`, Codex CLI `0.152.1`, macOS `27.0`
 
+**Scoped re-check on 2026-12-12** with Codex CLI `0.177.3` and Claude Code
+`2.1.241` installed on macOS `27.2.1`. Checked the [Codex hook reference](https://learn.chatgpt.com/docs/hooks)
+for discovery, trust, timeouts and permission events, the [Claude Code hook
+reference](https://code.claude.com/docs/en/hooks) for HTTP delivery and
+`StopFailure`, and the three generated account roots against the installed
+App Server schema (§3.2). See the [ToS review](tos-boundary.md#6-re-verification).
+The full hook verification and live payload observations retain their own dates.
+
+**Scoped re-check on 2026-12-14** with Codex CLI `0.177.4` installed.
+Checked [subagent start](https://learn.chatgpt.com/docs/hooks#subagentstart)
+and [stop](https://learn.chatgpt.com/docs/hooks#subagentstop) against a local
+delivery (§2.3). The three generated account response roots still match §3.2.
+
+**Release review on 2026-12-18** covered the [provider terms](tos-boundary.md#6-re-verification)
+and the documented [App Server](https://learn.chatgpt.com/docs/app-server)
+stdio transport and `account/rateLimits/read` method. With Codex CLI `0.178.0`
+on macOS `27.2.1`, the three account response roots in §3.2 match the
+checked-in files byte for byte. Other endpoints differ. This check covered
+only the quota integration. Hook verification dates above remain unchanged.
+
 > **What the 2026-09-02 re-check covered.** The hook events, payload fields,
 > handler semantics, matchers and timeouts AgentBar depends on still hold. The
 > reference pages gained additional lifecycle surface that AgentBar does not
@@ -402,18 +422,15 @@ Two absences, each a decision rather than an oversight:
 
 ### 2.2 Config discovery
 
-Resolution order, **additive — higher layers do not replace lower ones**:
-
-1. `~/.codex/hooks.json`  ← AgentBar writes only here
-2. `~/.codex/config.toml` `[hooks]`
-3. `<repo>/.codex/hooks.json`
-4. `<repo>/.codex/config.toml` `[hooks]`
-5. plugin-bundled `hooks/hooks.json`
-
-*"If more than one hook source exists, Codex loads all matching hooks. Higher-
-precedence config layers don't replace lower-precedence hooks."* And *"Multiple
-matching command hooks for the same event are launched concurrently, so one hook
-can't prevent another matching hook from starting."*
+The [hook discovery rules](https://learn.chatgpt.com/docs/hooks#where-codex-looks-for-hooks)
+combine matching definitions across sources. On macOS these include system
+configuration under `/etc/codex`, the user directory (normally `~/.codex`),
+trusted project layers from the project root through the working directory,
+managed requirements and enabled plugins. A layer can supply both `hooks.json`
+and inline `[hooks]` in `config.toml`. A project hook can run alongside a user
+hook for the same event, even when they name the same command. Check the full
+list in `/hooks` when diagnosing duplicate deliveries. AgentBar installs only
+in the user's `hooks.json`.
 
 AgentBar **never writes `config.toml`.** This avoids TOML comment loss, avoids
 the merge warning Codex emits when a layer has both representations, and — see
@@ -473,9 +490,9 @@ Every handler AgentBar installs is matcher-less.
 
 A single JSON object on **stdin** (not argv — that is `notify`, §2.7).
 
-Common to every event: `session_id`, `transcript_path` (nullable), `cwd`,
-`hook_event_name`, `model`. Turn-scoped events add `turn_id`, and everything but
-`SessionEnd` carries `permission_mode`.
+The common fields include `session_id`, `transcript_path` (nullable), `cwd`,
+`hook_event_name` and `model`. Only the session ID, working directory and event
+name are required for decoding. Turn-scoped events add `turn_id`.
 
 | Event | Extra fields |
 |---|---|
@@ -486,16 +503,17 @@ Common to every event: `session_id`, `transcript_path` (nullable), `cwd`,
 | `PermissionRequest` | `tool_name`, `tool_input`; `turn_id` when turn-scoped; optional `description` |
 | `SubagentStart` | `agent_id`, `agent_type` |
 | `SubagentStop` | the above plus `agent_transcript_path`, `stop_hook_active`, `last_assistant_message` |
-| `Stop` | `stop_hook_active`, `last_assistant_message` |
-| `SessionEnd` | `reason` — and **no** `turn_id`, **no** `permission_mode` |
+| `Stop` | `stop_hook_active`, `last_assistant_message` (string or null) |
+| `SessionEnd` | `reason`. The observed event omitted `turn_id`, `permission_mode` and `model`. |
 
 > **Correction.** An earlier version of this file, and `architecture.md` with it,
 > said Codex documented no `tool_use_id`. It documents one on both tool events,
 > and the adapter reads it, so no synthesised identifier is needed.
 
-`model` arriving on **every** event is the one place Codex is more generous than
-Claude Code, where it comes only on `SessionStart` — an event that takes no
-`http` handler and which AgentBar therefore cannot subscribe to.
+The [SessionEnd example](https://learn.chatgpt.com/docs/hooks#sessionend)
+omits `model` despite its inclusion in the common fields table. A trusted
+Codex CLI 0.177.3 delivery on 2026-12-12 matched this example for the fields
+checked by the adapter. A missing model leaves the session end effective.
 
 Exit codes: `0` is success. **Exit code `2` blocks** on `PreToolUse`,
 `PostToolUse` and `UserPromptSubmit`, with the reason read from stderr. The
@@ -507,10 +525,20 @@ AgentBar reads the first non-empty `question`, falls back to `header`, and adds
 the count of further questions. The exact provider tool name and nested JSON
 remain inside `CodexAdapter`.
 
-> **Not yet captured.** These shapes come from the documentation, not from
-> recordings: a `command` hook does not run until a human trusts it, so a
-> payload cannot be captured from a scripted run. `Tests/CodexAdapterTests/
-> Fixtures/README.md` says so in the files themselves and describes the capture.
+On 2026-12-12, a trusted Codex CLI 0.177.3 turn started with a `SessionStart`
+without a turn ID. The prompt, both tool pairs and `Stop` shared a turn ID.
+Each pair kept its own `tool_use_id`. The question's `PostToolUse` carried a
+string `tool_response`. Its arrival returned the session to Working before
+`Stop` moved it to Idle with a null `last_assistant_message`.
+
+On 2026-12-14, a parent and one subagent shared a `session_id` and used
+different `turn_id` values. The child's `SubagentStart`, `PreToolUse`,
+`PostToolUse` and `SubagentStop` carried the same `agent_id`. One parent
+call remained open through the child's call and stop. A child finishing
+therefore leaves the parent working until its own turn ends.
+
+The [fixture inventory](../../Tests/CodexAdapterTests/Fixtures/README.md)
+distinguishes locally observed field shapes from documented examples.
 
 ### 2.4 PermissionRequest decision format
 
@@ -519,6 +547,15 @@ surface. It maps the payload to `waitingPermission`, with a local fingerprint
 derived from `turn_id`, `tool_name` and canonical `tool_input`. That fingerprint
 is state identity only; it is not a Codex request id and can never be used to
 reply.
+
+On 2026-12-12, a trusted Codex CLI 0.177.3 session delivered two
+[`PermissionRequest` events](https://learn.chatgpt.com/docs/hooks#permissionrequest)
+with a string `tool_input.command` and the same `turn_id` as their preceding
+`PreToolUse`. Neither request carried `tool_use_id`. The approved call had a
+matching `PostToolUse`. Following the refusal, the next observed event was a
+`UserPromptSubmit` with a different `turn_id`. No intervening completion or
+`Stop` arrived. This describes one sequence. A missing completion cannot
+establish what the user decided.
 
 The notification summary prefers a non-credential-shaped `description`. Its
 fallback is deliberately lock-screen-safe: only the executable and an
@@ -576,9 +613,14 @@ different sentence from "not trusted". The installed `codex` binary carries the
 matching strings — `hooks.state."`, `HookStateToml`, `trusted_hash`, `enabled`,
 and "config/batchWrite failed while updating hook trust in TUI" — which is
 consistent with the whole trust table being written through the config layer
-regardless of which file the hook itself came from. **The key format for a hook
-declared in `hooks.json` has not been observed** and is the first thing a capture
-session should confirm.
+regardless of which file the hook itself came from.
+
+On 2026-12-12, Codex CLI 0.177.3 recorded all nine operator-approved project
+hooks under the absolute path of the project's `.codex/hooks.json`. Each
+key used the snake-case event and `:0:0` for the single group and handler.
+For example, the child start key ended in `hooks.json:subagent_start:0:0`.
+The same nine positions had trust hashes and none was disabled on 2026-12-14
+with CLI 0.177.4 installed. This observation covers the project file only.
 
 **The hash is not reproducible from outside.** Four candidate pre-images were
 tried against three live records — the raw command, the command with a newline,
@@ -770,6 +812,34 @@ A drift that only adds optional fields is invisible to these models by
 construction: each generated type decodes a closed `CodingKeys` list, so an
 unfamiliar key is ignored rather than fatal.
 
+**Quota roots synced against `0.177.3` on 2026-12-12.** The three roots used
+by the generator are current for that version. Other vendored endpoints retain
+their earlier snapshot.
+
+- `GetAccountRateLimitsResponse.ordinaryUsageAllowed` is an optional,
+  nullable Boolean for included usage. True and false are explicit backend
+  states, and absent or null means unknown. Percentages and reset timestamps
+  describe windows and cannot establish usage recovery.
+- `account/rateLimits/read` accepts an omitted parameter object. The installed
+  schema also permits null or parameters with `threadId`, `excludeResetCreditDetails` and
+  `supportsLunaReserve`. AgentBar keeps the omitted form, which retains
+  compatibility with the earlier request.
+- The metered bucket map and the primary/secondary window fields remain the
+  basis for observation identity. New plan cases are generated. The Swift
+  projection drops account/user IDs, workspace names, `normalModelSlug` and
+  opaque upsell. The new native spend field is under an already excluded
+  `threadUsage` object.
+- Compared with `0.174.0`, the plan types include `hc_consumption`, `law` and
+  `finserv`. The spend control snapshot can include an optional `unit`.
+  An unlimited spend cap can report 100 percent remaining for compatibility.
+  The panel and alerts use the measured primary and secondary windows only.
+- The [App Server account documentation](https://learn.chatgpt.com/docs/app-server#api-overview)
+  documents auth-mode and quota notifications. It provides no guarantee of
+  passive delivery across other clients' connections or identification of
+  same-plan account switches. AgentBar sends only the quota read in its refresh
+  cycle and uses source/version and plan changes where observable to invalidate
+  comparison.
+
 ### 3.3 Handshake and wire format
 
 `initialize` request → `initialized` notification → other methods.
@@ -810,6 +880,13 @@ Verified live. `RateLimitSnapshot`:
 
 `RateLimitWindow`: `usedPercent` (int32, **required**), `windowDurationMins`
 (int64?), `resetsAt` (int64? — **Unix seconds**).
+
+On 2026-12-12, Codex CLI 0.177.3 returned two comparable readings for the same
+window with unchanged usage and a one-second difference in the future
+`resetsAt`. The [App Server reference](https://learn.chatgpt.com/docs/app-server)
+defines the timestamp in seconds. AgentBar tolerates a difference of up to
+one second while both deadlines are still ahead of the newer reading.
+This keeps threshold and jump comparisons intact without declaring a reset.
 
 Top level: `rateLimits` (required, single-bucket back-compat view),
 `rateLimitsByLimitId` (map?), `rateLimitResetCredits`
@@ -986,7 +1063,7 @@ the default. All four are checked with `AudioFileGetProperty` before a sound is
 offered and again before it is sent, because `~/Library/Sounds` is the user's own
 folder and can be emptied between the two.
 
-`make verify-bundle` asserts the four bundled sounds are at the top of
+`make verify-bundle` asserts the five bundled sounds are at the top of
 `Contents/Resources`. Without that assertion a resource phase that quietly
 stopped copying them would ship a matrix whose every default silently plays the
 system sound.

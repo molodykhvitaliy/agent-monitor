@@ -46,11 +46,25 @@ struct UsageWindowTests {
         #expect(window(name: nil).displayName == "Usage")
     }
 
-    /// A window whose reset has already passed reads as due now rather than as
-    /// a negative.
-    @Test("A reset in the past does not read as a negative")
+    @Test("An elapsed reset timestamp describes the schedule only")
     func pastReset() {
-        #expect(window(percent: nil, resetsIn: -600).meta(now: Self.now) == "Resets in 0s")
+        #expect(window(percent: nil, resetsIn: -600).meta(now: Self.now) == "Reset time passed")
+    }
+
+    @Test("Quota status describes freshness and retains the observed windows")
+    func quotaStatus() {
+        let stored = [window()]
+        let fresh = UsageReport(
+            provider: .codex, status: .fresh, takenAt: Self.now, windows: stored)
+        #expect(fresh.statusText?.hasPrefix("Updated ") == true)
+        let failed = UsageReport(
+            provider: .codex, status: .failed, takenAt: Self.now, windows: stored)
+        #expect(failed.statusText?.hasPrefix("Stale · ") == true)
+        #expect(failed.statusText?.hasSuffix(" · Refresh failed") == true)
+        #expect(failed.windows == fresh.windows)
+        let unavailable = UsageReport(
+            provider: .codex, status: .unavailable, takenAt: nil, windows: [])
+        #expect(unavailable.statusText == "Quota unavailable")
     }
 
     @Test("A percentage outside 0…1 is clamped rather than rendered")
@@ -72,6 +86,13 @@ struct LimitsGroupingTests {
 
     private func window(_ provider: Provider, _ name: String) -> UsageWindow {
         UsageWindow(provider: provider, name: name, fractionUsed: 0.5, resetsAt: nil)
+    }
+
+    @Test("An unavailable quota report has a provider heading without bars")
+    func showsEmptyActiveReport() {
+        let groups = LimitsSectionView.groups(from: [], reporting: .codex)
+        #expect(groups.map(\.provider) == [.codex, .claudeCode])
+        #expect(groups.allSatisfy { $0.windows.isEmpty })
     }
 
     /// The permanent one. Claude Code reports no windows and never will, but

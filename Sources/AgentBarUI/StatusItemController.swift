@@ -202,7 +202,7 @@ public final class StatusItemController {
     /// > and costs a boolean per frame.
     private func show(_ image: NSImage) {
         guard let button = statusItem.button else { return }
-        button.image = image
+        if button.image !== image { button.image = image }
         if isHighlighted { button.highlight(true) }
     }
 
@@ -293,11 +293,14 @@ public final class StatusItemController {
         }
     }
 
-    /// A click never asks for keyboard focus. That is the rule the product
-    /// cannot break: a panel that took key status on a mouse click would pull
-    /// the user out of the editor they were reading.
+    /// Pointer activation leaves the editor key. Return on the focused menu
+    /// extra and accessibility presses open the panel for row navigation.
     @objc private func activate() {
         guard let button = statusItem.button else { return }
-        onActivate(button, false)
+        let event = NSApp.currentEvent?.type
+        let pointer =
+            event == .leftMouseDown || event == .rightMouseDown
+            || event == .leftMouseUp || event == .rightMouseUp
+        onActivate(button, !pointer)
     }
 }

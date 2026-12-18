@@ -41,6 +41,26 @@ struct SoundValidationTests {
         }
     }
 
+    @Test("Quota alerts have their own bundled audio and respect an explicit sound selection")
+    func quotaSoundIsDistinct() throws {
+        let selection = SoundSelection.named(BundledSound.quota.fileName)
+        let settings = NotificationSettings()
+        #expect(QuotaAlertKind.allCases.allSatisfy { settings.quota[$0].sound == selection })
+        let directory = Self.shippedSoundsDirectory
+        let quota = try Data(contentsOf: directory.appending(path: BundledSound.quota.fileName))
+        for event in NotificationEvent.allCases {
+            let sound = BundledSound.forEvent(event)
+            #expect(sound != .quota)
+            #expect(try Data(contentsOf: directory.appending(path: sound.fileName)) != quota)
+        }
+        var edited = settings
+        edited.quota[.jump].sound = .systemDefault
+        let stored = try JSONEncoder().encode(edited)
+        #expect(
+            try JSONDecoder().decode(NotificationSettings.self, from: stored).quota[.jump].sound
+                == .systemDefault)
+    }
+
     /// A second reader, because the two disagree about what they accept and
     /// both are on a path the user takes. `SoundValidator` answers for the
     /// notification centre; `NSSound` is what the settings window's play button

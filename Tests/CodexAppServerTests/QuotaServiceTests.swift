@@ -1,6 +1,7 @@
 import AgentBarCore
 import Foundation
 import Testing
+import os
 
 @testable import CodexAppServer
 
@@ -8,25 +9,26 @@ import Testing
 @Suite("Quota refresh policy")
 struct QuotaServiceTests {
 
-    /// A clock the test moves by hand, so throttling is proven rather than
-    /// waited out.
     final class Clock: TimeSource, @unchecked Sendable {
         private let lock = NSLock()
         private var instant = MonotonicInstant.origin
+        private var wall = Date(timeIntervalSince1970: 1_787_000_000)
         var now: MonotonicInstant { lock.withLock { instant } }
-        var wallTime: Date { Date(timeIntervalSince1970: 1_787_000_000) }
-        func advance(by amount: Duration) {
-            lock.withLock { instant = instant.advanced(by: amount) }
+        var wallTime: Date { lock.withLock { wall } }
+        func advance(by seconds: Int) {
+            lock.withLock {
+                instant = instant.advanced(by: .seconds(seconds))
+                wall.addTimeInterval(Double(seconds))
+            }
+        }
+        func moveWall(by amount: TimeInterval) {
+            lock.withLock { wall.addTimeInterval(amount) }
         }
     }
 
-    /// Hands out a fresh scripted transport per reading and remembers them all,
-    /// which is how "one child per reading, and no more" is checked.
     final class Spawns: @unchecked Sendable {
         private let lock = NSLock()
         private var made: [ScriptedTransport] = []
-        /// Called with the 1-based reading number, so a test can script the
-        /// second child differently from the first without a captured counter.
         var configure: @Sendable (Int, ScriptedTransport) -> Void = { _, _ in }
 
         var all: [ScriptedTransport] { lock.withLock { made } }
@@ -34,204 +36,302 @@ struct QuotaServiceTests {
 
         func make(_ url: URL) -> any AppServerTransport {
             let transport = ScriptedTransport()
-            let reading = lock.withLock { made.count + 1 }
-            configure(reading, transport)
-            lock.withLock { made.append(transport) }
+            lock.withLock {
+                configure(made.count + 1, transport)
+                made.append(transport)
+            }
             return transport
         }
     }
 
+    final class Observations: Sendable {
+        private let values = OSAllocatedUnfairLock(initialState: [QuotaObservation]())
+        var all: [QuotaObservation] { values.withLock { $0 } }
+        func record(_ value: QuotaObservation) { values.withLock { $0.append(value) } }
+    }
+
+    actor ExitGate {
+        private(set) var waiting = false
+        private var released = false
+        private var continuation: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            waiting = true
+            guard !released else { return }
+            await withCheckedContinuation { continuation = $0 }
+        }
+
+        func release() {
+            released = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    static func eventually(
+        timeout: Duration = .seconds(2), _ predicate: () async -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        repeat {
+            if await predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(5))
+        } while ContinuousClock.now < deadline
+        return false
+    }
+
     static func liveBody() throws -> String {
-        String(data: try Fixtures.data("rate-limits-live"), encoding: .utf8) ?? "{}"
+        try #require(String(data: Fixtures.data("rate-limits-live"), encoding: .utf8))
     }
 
     static let installed = CodexExecutable(url: URL(filePath: "/x/codex"))
 
     static func service(
-        clock: Clock, spawns: Spawns, executable: CodexExecutable? = installed
+        clock: Clock, spawns: Spawns, executable: CodexExecutable? = installed,
+        observations: Observations = Observations()
     ) -> QuotaService {
         QuotaService(
-            settings: QuotaSettings(interval: .seconds(3600)),
-            clientVersion: "0.1.0",
-            clock: clock,
-            budget: .seconds(2),
-            locate: { executable },
-            transport: { spawns.make($0) })
+            settings: QuotaSettings(), clientVersion: "0.1.0", clock: clock,
+            budget: .seconds(1), locate: { executable }, transport: { spawns.make($0) },
+            onObservation: observations.record)
     }
 
-    @Test("A reading fills the windows the panel renders")
+    @Test("A response produces one fresh observation and cached reads produce none")
     func readsTheLimits() async throws {
         let clock = Clock()
         let spawns = Spawns()
+        let observations = Observations()
         let body = try Self.liveBody()
         spawns.configure = { $1.reactions[AccountMethods.rateLimits] = [.result(body)] }
-
-        let service = Self.service(clock: clock, spawns: spawns)
-        await service.refresh(reason: "test")
-
-        let windows = await service.windows()
-        #expect(windows.count == 1)
-        #expect(windows.first?.fractionUsed == 0.8)
-        #expect(spawns.count == 1)
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { await service.snapshot().status == .fresh })
+        let snapshot = await service.snapshot()
+        #expect(snapshot.lastAvailable?.windows.first?.fractionUsed == 0.8)
+        #expect(snapshot.lastResponse?.takenAt == clock.wallTime)
+        #expect(snapshot.lastResponse?.ordinaryUsageAllowed == nil)
+        #expect(observations.all.count == 1)
+        #expect(observations.all.first?.comparableWindows.isEmpty == true)
+        let child = try #require(spawns.all.first)
+        #expect(child.methodsCalled == ["initialize", "initialized", AccountMethods.rateLimits])
+        let quotaRequest = try #require(child.sent.last)
+        let request = try #require(
+            JSONSerialization.jsonObject(with: Data(quotaRequest.utf8)) as? [String: Any])
+        #expect(request["params"] == nil)
+        await service.stop()
     }
 
-    /// A burst of turn completions is one reading. Without this each finishing
-    /// agent would start its own `codex`.
-    @Test("Two reads inside the throttle window are one child")
-    func throttlesCloselySpacedReads() async throws {
+    @Test("Panel, wake and turn requests share the same child slot and throttle")
+    func coalescesRequests() async throws {
         let clock = Clock()
         let spawns = Spawns()
+        let observations = Observations()
         let body = try Self.liveBody()
         spawns.configure = { $1.reactions[AccountMethods.rateLimits] = [.result(body)] }
-        let service = Self.service(clock: clock, spawns: spawns)
-
-        await service.refresh(reason: "one")
-        clock.advance(by: .seconds(5))
-        await service.refresh(reason: "two")
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { observations.all.count == 1 })
+        clock.advance(by: 299)
+        await service.panelOpened()
+        await service.turnFinished()
+        await service.systemDidWake(since: clock.now)
         #expect(spawns.count == 1)
-
-        clock.advance(by: QuotaSettings.minimumSpacing)
-        await service.refresh(reason: "three")
+        clock.advance(by: 1)
+        let wake = clock.now
+        await service.systemDidWake(since: wake)
+        await service.systemDidWake(since: wake)
+        await service.turnFinished()
+        #expect(await Self.eventually { observations.all.count == 2 })
         #expect(spawns.count == 2)
+        #expect(observations.all.last?.comparableWindows.count == 1)
+        await service.stop()
     }
 
-    /// The throttle counts **attempts**, not successes: a Codex that fails every
-    /// time must not be re-spawned on every turn completion.
-    @Test("A failed read is throttled exactly like a successful one")
-    func throttlesFailuresToo() async {
+    @Test("Failure and empty responses preserve display and interrupt comparison continuity")
+    func retainsLastGoodReading() async throws {
         let clock = Clock()
         let spawns = Spawns()
-        spawns.configure = {
-            $1.reactions[AccountMethods.rateLimits] = [.failure(code: -32000, message: "nope")]
-        }
-        let service = Self.service(clock: clock, spawns: spawns)
-
-        await service.refresh(reason: "one")
-        clock.advance(by: .seconds(5))
-        await service.refresh(reason: "two")
-        #expect(spawns.count == 1)
-    }
-
-    /// A refresh that failed says nothing about the numbers it failed to fetch.
-    /// Clearing them would turn a transient hiccup into the interface claiming
-    /// the data does not exist.
-    @Test("A failed read leaves the previous reading alone")
-    func keepsTheLastGoodReading() async throws {
-        let clock = Clock()
-        let spawns = Spawns()
+        let observations = Observations()
         let body = try Self.liveBody()
-        spawns.configure = { reading, transport in
-            transport.reactions[AccountMethods.rateLimits] =
-                reading == 1 ? [.result(body)] : [.silence]
-        }
-        let service = Self.service(clock: clock, spawns: spawns)
-
-        await service.refresh(reason: "first")
-        #expect(await service.windows().count == 1)
-
-        clock.advance(by: .seconds(600))
-        await service.refresh(reason: "second")
-        #expect(await service.windows().count == 1, "a timeout must not empty the section")
-        #expect(
-            spawns.all.allSatisfy { $0.ended },
-            "every child is ended, including the one that hung")
-    }
-
-    /// The version-awareness the step asks for, done by asking the server rather
-    /// than by comparing against a floor somebody guessed.
-    @Test("A Codex without the account API is asked once, not for ever")
-    func remembersACodexWithoutTheAccountAPI() async {
-        let clock = Clock()
-        let spawns = Spawns()
-        // An unscripted method is answered exactly as the real server answers
-        // one it does not implement.
-        let service = Self.service(clock: clock, spawns: spawns)
-
-        await service.refresh(reason: "first")
-        clock.advance(by: .seconds(600))
-        await service.refresh(reason: "second")
-
-        #expect(spawns.count == 2, "the second attempt still spawns — the handshake is how we ask")
-        // The second child was told not to bother: it handshook and asked
-        // nothing further.
-        #expect(spawns.all[0].methodsCalled.contains(AccountMethods.rateLimits))
-        #expect(!spawns.all[1].methodsCalled.contains(AccountMethods.rateLimits))
-    }
-
-    @Test("An updated Codex is asked again")
-    func forgetsWhenTheVersionMoves() async throws {
-        let clock = Clock()
-        let spawns = Spawns()
-        let body = try Self.liveBody()
-        spawns.configure = { reading, transport in
-            if reading > 1 {
-                let newer = "AgentBar/0.999.0 (Mac OS 27.0.0; arm64) unknown (AgentBar; 0.1.0)"
-                let handshake = #"""
-                    {"userAgent":"\#(newer)","codexHome":"/x","platformFamily":"unix",\#
-                    "platformOs":"macos"}
-                    """#
-                transport.reactions["initialize"] = [.result(handshake)]
-                transport.reactions[AccountMethods.rateLimits] = [.result(body)]
+        let empty = #"{"rateLimits":{},"ordinaryUsageAllowed":false}"#
+        spawns.configure = { reading, child in
+            switch reading {
+            case 2: child.reactions[AccountMethods.rateLimits] = [.silence]
+            case 3: child.reactions[AccountMethods.rateLimits] = [.result(empty)]
+            default: child.reactions[AccountMethods.rateLimits] = [.result(body)]
             }
         }
-        let service = Self.service(clock: clock, spawns: spawns)
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { await service.snapshot().status == .fresh })
+        let first = await service.snapshot().lastAvailable
 
-        await service.refresh(reason: "old codex")
-        clock.advance(by: .seconds(600))
-        await service.refresh(reason: "new codex")
-        #expect(await service.windows().count == 1)
+        clock.advance(by: 300)
+        await service.turnFinished()
+        #expect(await Self.eventually { await service.snapshot().status == .failed })
+        #expect(await service.snapshot().lastAvailable == first)
+        #expect(observations.all.count == 1)
+
+        clock.advance(by: 300)
+        await service.panelOpened()
+        #expect(spawns.count == 2)
+        clock.advance(by: 300)
+        await service.panelOpened()
+        #expect(await Self.eventually { await service.snapshot().status == .unavailable })
+        let emptySnapshot = await service.snapshot()
+        #expect(emptySnapshot.lastResponse?.ordinaryUsageAllowed == false)
+        #expect(emptySnapshot.lastAvailable == first)
+        #expect(observations.all.count == 1)
+        #expect(
+            spawns.all.last?.methodsCalled == [
+                "initialize", "initialized", AccountMethods.rateLimits,
+            ])
+
+        clock.advance(by: 1200)
+        await service.turnFinished()
+        #expect(await Self.eventually { observations.all.count == 2 })
+        #expect(observations.all.last?.comparableWindows.isEmpty == true)
+        #expect(spawns.all.allSatisfy { $0.ended })
+        await service.stop()
     }
 
-    /// Not a fault, and not worth a child process: a machine that only runs
-    /// Claude Code has no `codex` to find, for ever.
-    @Test("No codex binary means no child and no windows")
-    func doesNothingWithoutCodex() async {
+    @Test("Freshness uses elapsed time and plan changes invalidate comparison")
+    func agesAndRebaselines() async throws {
         let clock = Clock()
         let spawns = Spawns()
-        let service = Self.service(clock: clock, spawns: spawns, executable: nil)
-        await service.refresh(reason: "test")
-        #expect(spawns.all.isEmpty)
-        #expect(await service.windows().isEmpty)
-    }
-
-    /// The account read is the diagnostic, not the fast path: asking who is
-    /// signed in before every successful refresh would put a second network
-    /// round trip in front of a log line nobody reads when things work.
-    @Test("The account is read only when there is nothing to draw")
-    func explainsOnlyAnEmptyReading() async throws {
-        let clock = Clock()
-        let spawns = Spawns()
-        let live = try Self.liveBody()
-        let empty = String(data: try Fixtures.data("rate-limits-all-null"), encoding: .utf8) ?? "{}"
-        let account = String(data: try Fixtures.data("account-api-key"), encoding: .utf8) ?? "{}"
-        spawns.configure = { reading, transport in
-            transport.reactions[AccountMethods.rateLimits] = [
-                .result(reading == 1 ? live : empty)
-            ]
-            transport.reactions[AccountMethods.account] = [.result(account)]
+        let observations = Observations()
+        let body = try Self.liveBody()
+        let differentPlan = body.replacingOccurrences(of: "\"plus\"", with: "\"pro\"")
+        spawns.configure = { index, child in
+            child.reactions[AccountMethods.rateLimits] = [.result(index < 3 ? body : differentPlan)]
         }
-        let service = Self.service(clock: clock, spawns: spawns)
-
-        await service.refresh(reason: "full")
-        #expect(!spawns.all[0].methodsCalled.contains(AccountMethods.account))
-
-        clock.advance(by: .seconds(600))
-        await service.refresh(reason: "empty")
-        #expect(spawns.all[1].methodsCalled.contains(AccountMethods.account))
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { observations.all.count == 1 })
+        clock.moveWall(by: 900_000)
+        #expect(await service.snapshot().status == .fresh)
+        clock.advance(by: 601)
+        clock.moveWall(by: -1_000_000)
+        #expect(await service.snapshot().status == .stale)
+        #expect(observations.all.count == 1)
+        await service.systemDidWake(since: clock.now)
+        #expect(await Self.eventually { observations.all.count == 2 })
+        #expect(observations.all.last?.comparableWindows.isEmpty == true)
+        clock.advance(by: 300)
+        await service.turnFinished()
+        #expect(await Self.eventually { observations.all.count == 3 })
+        #expect(observations.all.last?.comparableWindows.isEmpty == true)
+        await service.stop()
     }
 
-    /// `account/usage/read` is implemented and never called: it reports what an
-    /// account has spent rather than what it has left, the design has no surface
-    /// for it, and AgentBar does not make a request whose answer nothing reads.
-    @Test("The refresh cycle never asks for token usage")
-    func neverReadsTokenUsage() async throws {
+    @Test("Restart waits for exit and ignores an old successful reply")
+    func restartDuringExit() async throws {
+        let clock = Clock()
+        let spawns = Spawns()
+        let observations = Observations()
+        let gate = ExitGate()
+        let body = try Self.liveBody()
+        spawns.configure = { index, child in
+            child.reactions[AccountMethods.rateLimits] = [.result(body)]
+            if index == 2 { child.beforeExit = gate.wait }
+        }
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { observations.all.count == 1 })
+        clock.advance(by: 300)
+        await service.turnFinished()
+        #expect(await Self.eventually { await gate.waiting })
+        let stopping = Task { await service.stop() }
+        #expect(await Self.eventually { await service.snapshot().status == .stale })
+        await service.turnFinished()
+        await service.start()
+        clock.advance(by: 299)
+        await service.panelOpened()
+        #expect(spawns.count == 2)
+        await gate.release()
+        await stopping.value
+        #expect(observations.all.count == 1)
+        #expect(spawns.count == 2)
+
+        clock.advance(by: 1)
+        await service.turnFinished()
+        #expect(await Self.eventually { observations.all.count == 2 })
+        #expect(spawns.count == 3)
+        #expect(observations.all.last?.comparableWindows.isEmpty == true)
+        await service.stop()
+    }
+
+    @Test("Missing Codex leaves the service unavailable without spawning a child")
+    func withoutCodex() async {
+        let spawns = Spawns()
+        let service = Self.service(clock: Clock(), spawns: spawns, executable: nil)
+        await service.start()
+        await service.panelOpened()
+        await service.stop()
+        #expect(await service.snapshot().status == .unavailable)
+        #expect(spawns.all.isEmpty)
+    }
+}
+
+extension QuotaServiceTests {
+    @Test("Discovery delay does not shorten the following attempt's start floor")
+    func startsFloorAfterDiscovery() async throws {
         let clock = Clock()
         let spawns = Spawns()
         let body = try Self.liveBody()
         spawns.configure = { $1.reactions[AccountMethods.rateLimits] = [.result(body)] }
-        let service = Self.service(clock: clock, spawns: spawns)
-        await service.refresh(reason: "test")
-        #expect(spawns.all.allSatisfy { !$0.methodsCalled.contains(AccountMethods.usage) })
+        let service = QuotaService(
+            settings: QuotaSettings(), clientVersion: "0.1.0", clock: clock,
+            locate: {
+                clock.advance(by: 2)
+                return Self.installed
+            }, transport: { spawns.make($0) })
+        await service.start()
+        #expect(await Self.eventually { await service.snapshot().status == .fresh })
+
+        clock.advance(by: 298)
+        await service.turnFinished()
+        #expect(await service.timerDeadline == MonotonicInstant.origin.advanced(by: .seconds(302)))
+        #expect(spawns.count == 1)
+
+        clock.advance(by: 2)
+        await service.turnFinished()
+        #expect(await Self.eventually { spawns.count == 2 })
+        await service.stop()
+    }
+
+    @Test(
+        "Overdue background and wake reconcile once in either delivery order",
+        arguments: [false, true])
+    func coalescesResume(timerFirst: Bool) async throws {
+        let clock = Clock()
+        let spawns = Spawns()
+        let observations = Observations()
+        let body = try Self.liveBody()
+        spawns.configure = { $1.reactions[AccountMethods.rateLimits] = [.result(body)] }
+        let service = Self.service(clock: clock, spawns: spawns, observations: observations)
+        await service.start()
+        #expect(await Self.eventually { observations.all.count == 1 })
+        let overdue = try #require(await service.timerDeadline)
+        clock.advance(by: 120)
+        let sleep = clock.now
+        clock.advance(by: 600)
+        let resumed = clock.now
+
+        if timerFirst {
+            await service.timerFired(at: overdue)
+            #expect(await Self.eventually { observations.all.count == 2 })
+            clock.advance(by: 1)
+            await service.systemDidWake(since: sleep)
+        } else {
+            await service.systemDidWake(since: sleep)
+            #expect(await Self.eventually { observations.all.count == 2 })
+            clock.advance(by: 1)
+            await service.timerFired(at: overdue)
+        }
+
+        #expect(await service.timerDeadline == resumed.advanced(by: .seconds(595)))
+        #expect(spawns.count == 2)
+        await service.stop()
     }
 
     @Test("The interval cannot be configured below the floor")

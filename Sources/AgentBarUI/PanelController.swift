@@ -27,6 +27,7 @@ public final class PanelController: NSObject, NSWindowDelegate {
     private let hosting: NSView
     private var dismissMonitor: Any?
     private let onDismiss: () -> Void
+    private let onVisibilityChange: () -> Void
     /// The status item the panel is hanging under, so a click *on it* can be
     /// told apart from a click away. Weak: the controller does not own the
     /// menu-bar presence and must not keep it alive past `stop()`.
@@ -40,13 +41,17 @@ public final class PanelController: NSObject, NSWindowDelegate {
     /// the material, the dismissal and the focus policy are the whole reason the
     /// onboarding does not get a window class of its own.
     private let width: CGFloat
+    private var contentHeight: CGFloat = 120
+    private var resizeTask: Task<Void, Never>?
 
     public init<Content: View>(
         content: Content,
         width: CGFloat = DesignTokens.panelWidth,
-        onDismiss: @escaping () -> Void
+        onDismiss: @escaping () -> Void,
+        onVisibilityChange: @escaping () -> Void = {}
     ) {
         self.onDismiss = onDismiss
+        self.onVisibilityChange = onVisibilityChange
         self.width = width
         hosting = FirstMouseHostingView(rootView: content)
         panel = AgentBarPanel(
@@ -93,6 +98,13 @@ public final class PanelController: NSObject, NSWindowDelegate {
     }
 
     public var isVisible: Bool { panel.isVisible }
+    public var isOnScreen: Bool {
+        panel.isVisible && panel.isOnActiveSpace && panel.occlusionState.contains(.visible)
+    }
+
+    public func windowDidChangeOcclusionState(_ notification: Notification) {
+        onVisibilityChange()
+    }
 
     /// Shows the panel under `anchor`'s screen rectangle.
     ///
@@ -112,6 +124,8 @@ public final class PanelController: NSObject, NSWindowDelegate {
     }
 
     public func hide() {
+        resizeTask?.cancel()
+        resizeTask = nil
         stopWatchingForDismissal()
         panel.orderOut(nil)
     }
@@ -126,32 +140,50 @@ public final class PanelController: NSObject, NSWindowDelegate {
     /// > `MenuBarController.stop()` therefore hides before it releases, and that
     /// > call order is the invariant.
 
-    /// Re-measures and re-anchors, and does nothing when the panel is closed.
+    /// Re-anchors a visible surface, optionally remeasuring changed content.
     ///
     /// Two reasons to call it. The menu bar can move to another screen while the
     /// panel is open, and a panel left at the old coordinates is a panel on the
     /// wrong monitor. And the panel is a **live list**: rows appear and leave
     /// while it is open, so its height is not fixed at the moment it was shown.
-    /// A borderless window does not resize itself to its content, so whoever
-    /// owns the open-panel clock calls this.
-    public func reposition(under anchor: NSStatusBarButton) {
-        guard panel.isVisible else { return }
+    /// Content-height callbacks resize the window; clock ticks only re-anchor.
+    public func reposition(under anchor: NSStatusBarButton, remeasure: Bool = true) {
+        guard isOnScreen else { return }
         // Re-recorded, not only re-measured: the dismissal guard tests against
         // this rectangle, and an anchor that moved without being remembered
         // would exempt the place the status item used to be.
         self.anchor = anchor
-        position(under: anchor)
+        position(under: anchor, remeasure: remeasure)
+    }
+
+    /// SwiftUI reports content height changes separately from ticking labels.
+    public func contentHeightDidChange(_ height: CGFloat) {
+        guard height.isFinite, height > 0, contentHeight != height else { return }
+        contentHeight = height
+        resizeTask?.cancel()
+        // Coalesce size changes and leave SwiftUI's layout callback before
+        // touching the native frame. Closing the panel cancels pending work.
+        resizeTask = Task { [weak self] in
+            await Task.yield()
+            guard !Task.isCancelled, let self, self.isOnScreen, let anchor = self.anchor else {
+                return
+            }
+            self.position(under: anchor, remeasure: false)
+        }
     }
 
     /// Centred under the status item, clamped to the screen so an item near a
     /// corner does not push the panel off the edge.
-    private func position(under anchor: NSStatusBarButton) {
+    private func position(under anchor: NSStatusBarButton, remeasure: Bool = true) {
         guard let anchorWindow = anchor.window else { return }
         let anchorFrame = anchorWindow.convertToScreen(anchor.convert(anchor.bounds, to: nil))
-        hosting.layoutSubtreeIfNeeded()
+        if remeasure {
+            hosting.layoutSubtreeIfNeeded()
+            contentHeight = max(hosting.fittingSize.height, 1)
+        }
         let size = NSSize(
             width: width,
-            height: max(hosting.fittingSize.height, 1))
+            height: ceil(contentHeight))
         let visible = (anchorWindow.screen ?? NSScreen.main)?.visibleFrame ?? anchorFrame
 
         var origin = NSPoint(
@@ -168,12 +200,19 @@ public final class PanelController: NSObject, NSWindowDelegate {
         // recompute the shadow of a transparent borderless window. Paying for
         // both once a second for a frame that did not change is a menu-bar app
         // costing the user a measurable slice of a core while it sits there.
-        let target = NSRect(origin: origin, size: size)
+        let target = Self.stableFrame(origin: origin, size: size)
         guard panel.frame != target else { return }
         panel.setFrame(target, display: true)
         // A borderless transparent window keeps the shadow it was drawn with,
         // so a panel that grew a row would wear the outline of the shorter one.
         panel.invalidateShadow()
+    }
+
+    /// AppKit rounds native frame coordinates; compare in that same space.
+    static func stableFrame(origin: NSPoint, size: NSSize) -> NSRect {
+        NSRect(
+            x: origin.x.rounded(), y: origin.y.rounded(),
+            width: ceil(size.width), height: ceil(size.height))
     }
 
     // MARK: - Transient dismissal

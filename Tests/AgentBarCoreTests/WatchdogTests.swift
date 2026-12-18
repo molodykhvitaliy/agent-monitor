@@ -335,3 +335,44 @@ struct WatchdogTests {
         #expect(session?.timeInState == .minutes(6), "unknown began when the allowance ran out")
     }
 }
+
+// MARK: - Open tools across turn boundaries
+
+extension WatchdogTests {
+    @Test("An interrupted turn's tool cannot extend the next turn's silence allowance")
+    func newTurnDropsAbandonedTool() async {
+        let (store, clock) = fixture()
+        await store.apply(Fixture.event(.toolStarted, turnId: "old", tool: Fixture.bash))
+        await store.apply(Fixture.event(.turnStarted, at: 1, turnId: "new"))
+        #expect(await store.snapshot().onlySession?.currentTool == nil)
+        clock.advance(by: .minutes(15))
+        #expect(await store.snapshot().onlySession?.state == .unknown)
+    }
+
+    @Test("Only a distinct, identified main turn can retire a main tool")
+    func ambiguousPromptsPreserveOpenTools() async {
+        let (store, clock) = fixture()
+        await store.apply(Fixture.event(.toolStarted, turnId: "same", tool: Fixture.bash))
+        await store.apply(Fixture.event(.turnStarted, at: 1, turnId: "same"))
+        await store.apply(Fixture.event(.turnStarted, at: 2))
+        await store.apply(
+            Fixture.event(.turnStarted, at: 3, turnId: "child", agent: Fixture.subagent("a")))
+        await store.apply(Fixture.event(.turnStarted, at: 4, turnId: ""))
+        clock.advance(by: .minutes(15))
+        #expect(await store.snapshot().onlySession?.currentTool == Fixture.bash)
+    }
+
+    @Test("A new main turn preserves subagent calls and tools with no turn ID")
+    func newTurnKeepsIndependentTools() async {
+        let (store, _) = fixture()
+        await store.apply(Fixture.event(.toolStarted, tool: Fixture.bash, toolUseId: "one"))
+        await store.apply(
+            Fixture.event(
+                .toolStarted, at: 1, turnId: "child", tool: Fixture.edit, toolUseId: "two",
+                agent: Fixture.subagent("a")))
+        await store.apply(Fixture.event(.turnStarted, at: 2, turnId: "main"))
+        #expect(await store.snapshot().onlySession?.currentTool == Fixture.edit)
+        await store.apply(Fixture.event(.toolFinished, at: 3, toolUseId: "two"))
+        #expect(await store.snapshot().onlySession?.currentTool == Fixture.bash)
+    }
+}

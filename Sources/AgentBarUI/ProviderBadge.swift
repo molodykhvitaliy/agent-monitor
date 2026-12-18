@@ -14,9 +14,15 @@ import SwiftUI
 /// > actual logo — those are registered brand assets AgentBar has no licence to.
 public struct ProviderBadge: View {
     private let provider: Provider
+    private let panelStyle: Bool
     private let size: CGFloat
 
     public init(provider: Provider, size: CGFloat = DesignTokens.Row.badgeSize) {
+        self.init(provider: provider, size: size, panelStyle: false)
+    }
+
+    init(provider: Provider, size: CGFloat = DesignTokens.Row.badgeSize, panelStyle: Bool) {
+        self.panelStyle = panelStyle
         self.provider = provider
         self.size = size
     }
@@ -26,7 +32,10 @@ public struct ProviderBadge: View {
 
     public var body: some View {
         RoundedRectangle(cornerRadius: Self.radius(for: size), style: .continuous)
-            .fill(provider.badgeColor.color)
+            .fill(
+                (panelStyle && provider == .claudeCode
+                    ? ColorToken.panelClaudeTile : provider.badgeColor).color
+            )
             .frame(width: size, height: size)
             .overlay { glyph }
             // The row's own label already names the provider; the tile repeats
@@ -38,13 +47,13 @@ public struct ProviderBadge: View {
         switch provider {
         case .claudeCode:
             SparkleGlyph()
-                .fill(ColorToken.onAccent.color)
+                .fill((panelStyle ? ColorToken.panelClaudeMark : .onAccent).color)
                 .frame(width: size * 0.54, height: size * 0.54)
         case .codex:
             Text(verbatim: "</>")
                 .font(.system(size: size * 0.46, weight: .bold, design: .monospaced))
                 .tracking(-1)
-                .foregroundStyle(ColorToken.onAccent.color)
+                .foregroundStyle((panelStyle ? ColorToken.panelCodexMark : .onAccent).color)
         }
     }
 }
@@ -61,7 +70,7 @@ struct SparkleGlyph: Shape {
     /// How far the waist between two arms is pulled toward the centre. Lower is
     /// sharper; 0.28 keeps the arms readable at 22 pt without turning the mark
     /// into a thin cross.
-    private static let waist: CGFloat = 0.28
+    nonisolated private static let waist: CGFloat = 0.28
 
     nonisolated func path(in rect: CGRect) -> Path {
         let centre = CGPoint(x: rect.midX, y: rect.midY)

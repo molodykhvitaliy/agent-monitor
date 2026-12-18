@@ -111,29 +111,21 @@ struct PanelTreatmentLayoutTests {
             .environment(\.accessibilityPreferences, AccessibilityPreferences.shared)
     }
 
-    /// The header's height is stated, not derived. A header that grew when the
-    /// pill appeared would push every row down at the exact moment something
-    /// started waiting — the worst moment for the list to move under a pointer
-    /// that is reaching for it.
-    @Test("The pill appearing does not change the header's height")
-    func headerHeightIsFixed() {
-        let quiet = Self.host(
-            PanelHeaderView(summary: nil, state: .idle)
-                .frame(width: DesignTokens.panelWidth)
-                .environment(\.accessibilityPreferences, AccessibilityPreferences.shared))
-        let urgent = Self.host(
-            PanelHeaderView(
-                summary: PanelHeaderSummary(
-                    shape: .waiting, color: .stateWaiting, text: "3 waiting for you", count: 3),
-                state: .waiting
-            )
-            .frame(width: DesignTokens.panelWidth)
-            .environment(\.accessibilityPreferences, AccessibilityPreferences.shared))
-
-        #expect(quiet.fittingSize.height == urgent.fittingSize.height)
-        // 41 pt, plus the hairline beneath it.
-        #expect(quiet.fittingSize.height >= DesignTokens.Header.height)
-        #expect(quiet.fittingSize.height < DesignTokens.Header.height + 2)
+    @Test("An empty header omits the activity line and populated headers keep a stable height")
+    func headerHeightTracksPresence() {
+        func height(_ sessions: [Session]) -> CGFloat {
+            Self.host(
+                PanelHeaderView(snapshot: UIFixture.snapshot(sessions))
+                    .frame(width: DesignTokens.panelWidth)
+            ).fittingSize.height
+        }
+        let idle = height([UIFixture.session("a", state: .idle)])
+        let mixed = height([
+            UIFixture.session("a", state: .waitingInput(question: "Which?")),
+            UIFixture.session("b", state: .working),
+        ])
+        #expect(height([]) < idle)
+        #expect(abs(idle - mixed) <= 1)
     }
 
     /// Everything v2 adds to the panel is either a fixed height or a background,

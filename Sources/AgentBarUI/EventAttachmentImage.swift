@@ -139,7 +139,7 @@ struct EventAttachmentArt: View {
 
 /// A deliberately simple shield that survives the system scaling the 256 px
 /// attachment down to roughly 38 pt.
-struct ApprovalShield: Shape {
+nonisolated struct ApprovalShield: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.04))

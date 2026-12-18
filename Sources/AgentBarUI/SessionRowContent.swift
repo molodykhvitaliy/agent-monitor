@@ -45,6 +45,7 @@ nonisolated public struct SessionRowContent: Sendable, Hashable {
                     localized: "\(session.activeSubagentCount) subagents",
                     comment: "Session row accessibility label, subagent count"))
         }
+        if let text = detail?.text { parts.append(text) }
         accessibilityLabel = parts.joined(separator: ", ")
 
         openHint = String(

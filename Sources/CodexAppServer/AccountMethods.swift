@@ -5,8 +5,8 @@ import Foundation
 ///
 /// Each was checked against the binary on 2026-08-19, and the parameter column
 /// is not a detail: `account/read` is **rejected** without `params`
-/// (`-32600 missing field params`), while `account/rateLimits/read` declares
-/// `"params": {"type": "null"}` and takes none at all.
+/// (`-32600 missing field params`). The quota read omits params, which works
+/// with the historical null-only shape and newer optional client capabilities.
 ///
 /// `account/usage/read` took none either until `0.148.0`, which gave it an
 /// *optional* `params` carrying a `threadId`. Omitting it is still correct and
@@ -17,8 +17,7 @@ import Foundation
 public enum AccountMethods {
     /// Subscription limits. The one call the refresh cycle makes.
     public static let rateLimits = "account/rateLimits/read"
-    /// Which account is signed in. Asked only to explain a reading that came
-    /// back empty — see `QuotaService`.
+    /// Account metadata. The quota observation path does not ask for it.
     public static let account = "account/read"
     /// Lifetime token counters. Implemented, tested, and **not called by the
     /// refresh cycle**: it reports what an account has spent rather than what it
@@ -52,25 +51,5 @@ public enum AccountMethods {
     ) async throws -> GetAccountTokenUsageResponse {
         try await exchange.call(
             method: usage, params: .omitted, returning: GetAccountTokenUsageResponse.self)
-    }
-}
-
-extension GetAccountResponse {
-    /// Why limits are unavailable, when they are, in a form fit for a log line.
-    ///
-    /// Never rendered. The design's answer to absent data is absence, and a
-    /// panel that explained every reason a number is missing would be the
-    /// opposite of the restraint the brief asks for. This exists so the question
-    /// "why is the Limits section empty?" has an answer in `log show`.
-    var limitsUnavailableReason: String? {
-        guard let account else { return "no account is signed in to Codex" }
-        switch account {
-        case .chatgpt: return nil
-        case .apiKey: return "this Codex is authenticated with an API key, which has no plan limits"
-        case .amazonBedrock:
-            return "this Codex runs through Amazon Bedrock, which has no plan limits"
-        case .unrecognised(let type):
-            return "this Codex uses an account type AgentBar does not know (\(type))"
-        }
     }
 }

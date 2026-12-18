@@ -6,7 +6,6 @@
     "hook_event_name": "SessionStart",
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
-    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
     "source": "startup"
   },
   {
@@ -17,7 +16,32 @@
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
     "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
-    "prompt": "run the tests and fix whatever fails"
+    "prompt": "Ask one reviewer to check the project directory."
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "example_start",
+    "tool_use_id": "call_parent_start",
+    "tool_input": {}
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "example_start",
+    "tool_use_id": "call_parent_start",
+    "tool_input": {},
+    "tool_response": "ok"
   },
   {
     "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
@@ -26,7 +50,7 @@
     "hook_event_name": "SubagentStart",
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
-    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e12",
     "agent_id": "agent_5d3f9b71",
     "agent_type": "reviewer"
   },
@@ -38,16 +62,24 @@
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
     "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
-    "tool_name": "shell",
-    "tool_use_id": "call_9f2b6c7a41d84e0f",
+    "tool_name": "example_wait",
+    "tool_use_id": "call_parent_wait",
+    "tool_input": {}
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PreToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e12",
+    "agent_id": "agent_5d3f9b71",
+    "agent_type": "reviewer",
+    "tool_name": "example_check",
+    "tool_use_id": "call_child",
     "tool_input": {
-      "command": [
-        "bash",
-        "-lc",
-        "swift test --parallel"
-      ],
-      "workdir": "/Users/dev/projects/probe",
-      "timeout_ms": 600000
+      "command": "pwd"
     }
   },
   {
@@ -57,22 +89,15 @@
     "hook_event_name": "PostToolUse",
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
-    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
-    "tool_name": "shell",
-    "tool_use_id": "call_9f2b6c7a41d84e0f",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e12",
+    "agent_id": "agent_5d3f9b71",
+    "agent_type": "reviewer",
+    "tool_name": "example_check",
+    "tool_use_id": "call_child",
     "tool_input": {
-      "command": [
-        "bash",
-        "-lc",
-        "swift test --parallel"
-      ],
-      "workdir": "/Users/dev/projects/probe",
-      "timeout_ms": 600000
+      "command": "pwd"
     },
-    "tool_response": {
-      "output": "Executed 501 tests",
-      "exit_code": 0
-    }
+    "tool_response": "ok"
   },
   {
     "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
@@ -81,12 +106,24 @@
     "hook_event_name": "SubagentStop",
     "model": "gpt-5.1-codex-max",
     "permission_mode": "on-request",
-    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e12",
     "agent_id": "agent_5d3f9b71",
     "agent_type": "reviewer",
-    "agent_transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44-agent_5d3f9b71.jsonl",
     "stop_hook_active": false,
-    "last_assistant_message": "The change looks correct."
+    "last_assistant_message": "Done."
+  },
+  {
+    "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
+    "transcript_path": "/Users/dev/.codex/sessions/0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44.jsonl",
+    "cwd": "/Users/dev/projects/probe",
+    "hook_event_name": "PostToolUse",
+    "model": "gpt-5.1-codex-max",
+    "permission_mode": "on-request",
+    "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
+    "tool_name": "example_wait",
+    "tool_use_id": "call_parent_wait",
+    "tool_input": {},
+    "tool_response": "ok"
   },
   {
     "session_id": "0198f6a3-2b71-7c4e-9d10-2f5a1c3b8e44",
@@ -97,6 +134,6 @@
     "permission_mode": "on-request",
     "turn_id": "0198f6a3-2b95-7a02-bb31-6d4c9f2a7e11",
     "stop_hook_active": false,
-    "last_assistant_message": "All 501 tests pass."
+    "last_assistant_message": "Done."
   }
 ]

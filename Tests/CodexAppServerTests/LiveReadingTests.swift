@@ -61,8 +61,12 @@ struct LiveReadingTests {
     @Test("The service fills its reading from the real account")
     func refreshesThroughTheService() async {
         let service = QuotaService(clientVersion: "0.1.0")
-        await service.refresh(reason: "live test")
-        let windows = await service.windows()
-        #expect(!windows.isEmpty)
+        await service.start()
+        #expect(
+            await QuotaServiceTests.eventually(timeout: .seconds(23)) {
+                await service.snapshot().status == .fresh
+            })
+        #expect(await service.snapshot().lastAvailable?.windows.isEmpty == false)
+        await service.stop()
     }
 }

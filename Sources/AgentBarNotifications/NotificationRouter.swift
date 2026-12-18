@@ -19,18 +19,18 @@ import os
 @Observable
 @MainActor
 public final class NotificationRouter {
-    private static let logger = Logger(
+    static let logger = Logger(
         subsystem: "com.molodykhvitalii.AgentBar", category: "notifications")
 
     public private(set) var authorization: NotificationAuthorization = .notDetermined
     public private(set) var settings: NotificationSettings
 
-    @ObservationIgnored private let presenter: any NotificationPresenting
+    @ObservationIgnored let presenter: any NotificationPresenting
     @ObservationIgnored private let store: any NotificationSettingsStoring
     @ObservationIgnored private let attachments: any NotificationAttachmentProviding
-    @ObservationIgnored private let frontmost: any FrontmostApplicationReading
-    @ObservationIgnored private let clock: any TimeSource
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored let frontmost: any FrontmostApplicationReading
+    @ObservationIgnored let clock: any TimeSource
+    @ObservationIgnored let calendar: Calendar
     @ObservationIgnored private let coalescingWindow: Duration
     @ObservationIgnored private var coalescer = NotificationCoalescer()
     @ObservationIgnored private var flushTask: Task<Void, Never>?
@@ -76,7 +76,8 @@ public final class NotificationRouter {
     /// launch would achieve nothing except teaching the user to dismiss the
     /// prompt faster.
     public func start() async {
-        presenter.registerCategories(NotificationEvent.allCases.map(\.categoryIdentifier))
+        presenter.registerCategories(
+            NotificationEvent.allCases.map(\.categoryIdentifier) + [Self.quotaCategory])
         authorization = await presenter.authorizationStatus()
         // Asked only when nothing has been asked before; logged either way. A
         // launch that silently decides not to ask is indistinguishable from one
@@ -377,19 +378,17 @@ public final class NotificationRouter {
             titleWithoutBadge: draft.titleNamingProvider,
             subtitle: draft.subtitle,
             body: draft.body,
-            sound: resolvedSound(for: draft),
+            sound: resolvedSound(
+                settings.preference(for: draft.provider, event: draft.event).sound),
             isTimeSensitive: draft.event.isTimeSensitive,
             attachment: art)
     }
 
-    /// The chosen sound, or the default with the problem recorded.
-    ///
     /// Falling back to the **default** rather than to silence is deliberate: a
     /// misconfigured sound must not also cost the user the notification's
     /// arrival. Silence is a choice they can make on purpose; it is not an error
     /// state.
-    private func resolvedSound(for draft: NotificationDraft) -> SoundSelection {
-        let selection = settings.preference(for: draft.provider, event: draft.event).sound
+    func resolvedSound(_ selection: SoundSelection) -> SoundSelection {
         guard let problem = sounds.problem(with: selection) else { return selection }
         // The settings window recomputes every cell's problem on each read, so
         // this is a log line and not a second place to keep the same fact.

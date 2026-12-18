@@ -1,10 +1,7 @@
 name: Release
 
-# Tag-triggered. Publishes an ad-hoc signed, unnotarized .zip — which is the
-# distribution AgentBar has, not a shortfall it is waiting out: there is no Apple
-# Developer Program membership, so source is the primary channel and the download
-# is a convenience (ADR-0015). The signing path below is kept live and dormant so
-# that acquiring a certificate is a change of secrets, not of pipeline.
+# Tag-triggered. Drafts a release with an ad-hoc signed app in a DMG and ZIP.
+# Source is the primary channel. Neither download is notarized (ADR-0015).
 #
 # Required secrets once signing is enabled (step 13):
 #   APPLE_CERT_P12, APPLE_CERT_PASSWORD, APPLE_SIGNING_IDENTITY,
@@ -82,7 +79,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Apple Developer secrets absent — producing an ad-hoc signed, unnotarized build. This is the expected path today (ADR-0015); recipients clear quarantine themselves."
+            echo "::warning::Apple Developer secrets absent — producing an ad-hoc signed, unnotarized build (ADR-0015)."
           fi
 
       - name: Import signing certificate
@@ -138,7 +135,7 @@ jobs:
           SIGNING_ENABLED: ${{ steps.signing.outputs.enabled }}
           SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: ./scripts/build-release.sh
+        run: make release
 
       - name: Notarize and staple
         if: steps.signing.outputs.enabled == 'true'
@@ -159,8 +156,8 @@ jobs:
           fi
 
       # Composed in a step, not in the publish action's `body:`. A GitHub
-      # expression cannot hold a multi-line string, and these notes are the only
-      # place a person downloading an unsigned build is told how to open it.
+      # expression cannot hold a multi-line string. Keep instructions next to
+      # the downloads for readers who arrive directly on the release page.
       - name: Compose release notes
         env:
           SIGNED: ${{ steps.signing.outputs.enabled }}
@@ -172,34 +169,33 @@ jobs:
           SIGNED_NOTES
           else
             cat > dist/RELEASE_NOTES.md <<'UNSIGNED_NOTES'
-          ### Unsigned build
+          ### Install on macOS 26 or later
 
-          AgentBar has no Apple Developer Program membership, so this download is
-          **ad-hoc signed and not notarized**. macOS quarantines what a browser
-          downloads, and Gatekeeper refuses an unnotarized app until that attribute
-          is removed:
+          [Build from source](https://github.com/molodykhvitaliy/agent-monitor#build-from-source)
+          or save **AgentBar.dmg** and **AgentBar.dmg.sha256** below in a new,
+          empty folder under those exact names. In that folder, run
+          `shasum -a 256 -c AgentBar.dmg.sha256`.
+          Expect `AgentBar.dmg: OK`. This checks file integrity only.
 
-          ```bash
-          shasum -a 256 -c AgentBar-*.zip.sha256   # catches a corrupted download
-          unzip AgentBar-*.zip
-          rm -rf /Applications/AgentBar.app        # only when updating; quit it first
-          mv AgentBar.app /Applications/
-          xattr -d -r com.apple.quarantine /Applications/AgentBar.app
-          open /Applications/AgentBar.app
-          ```
+          Quit any running copy. Open the verified DMG in that folder, drag AgentBar to **Applications**,
+          eject the disk image, then launch AgentBar from **Applications**.
+          The ZIP contains the same app.
 
-          If `xattr` reports `option -r not recognized`, a pip-installed `xattr` is
-          shadowing the system one — use `/usr/bin/xattr` explicitly.
+          The app is **ad-hoc signed and unnotarized**. If macOS cannot verify
+          the developer, use [Apple's Open Anyway instructions](https://support.apple.com/en-us/102445)
+          only if you trust the download. Stop if macOS reports damage or malware.
 
-          The checksum is published by this same job and nothing signs either file,
-          so it proves the download arrived intact and nothing more.
+          <details>
+          <summary>ZIP downloads and quarantine</summary>
 
-          **Building from source avoids all of this.** A locally built bundle is never
-          quarantined, and it is the channel this project recommends:
+          For a trusted ZIP, check its matching SHA-256 file, extract the app and
+          move it to Applications. Prefer the per-app approval above. Only if you
+          trust the installed copy and macOS cannot verify the developer, you can
+          [remove its quarantine attribute](https://github.com/molodykhvitaliy/agent-monitor/blob/main/docs/dev/build.md#quarantine)
+          with `/usr/bin/xattr -d -r com.apple.quarantine /Applications/AgentBar.app`.
+          This bypasses the quarantine check for that app.
 
-          ```bash
-          make bootstrap && make install
-          ```
+          </details>
           UNSIGNED_NOTES
           fi
           cat dist/RELEASE_NOTES.md
@@ -208,6 +204,8 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
+            dist/AgentBar.dmg
+            dist/AgentBar.dmg.sha256
             dist/AgentBar-*.zip
             dist/AgentBar-*.zip.sha256
           fail_on_unmatched_files: true

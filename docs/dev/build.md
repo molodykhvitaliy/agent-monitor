@@ -121,7 +121,7 @@ more than one command therefore begins with `$(STRICT)`, which is literally
 
 `make verify-bundle` exists for the same reason a test does: it asserts
 `LSUIElement` is still true, that the helper is still at
-`Contents/MacOS/agentbar-helper`, and that AgentBar's four notification sounds
+`Contents/MacOS/agentbar-helper`, and that AgentBar's notification sounds
 are at the **top** of `Contents/Resources` — resolving the products directory
 through `xcodebuild -showBuildSettings` rather than guessing. The sounds are
 checked because `UNNotificationSound` looks only in the bundle root and in
@@ -308,14 +308,24 @@ Gatekeeper-clean download — are unavailable, not deferred by choice
 ([ADR-0015](../adr/ADR-0015-distribution-is-source-first-until-a-developer-id-exists.md)).
 
 ```bash
-make release   # dist/AgentBar.app, AgentBar-<version>.zip, and its .sha256
+make release   # dist/AgentBar.app, AgentBar.dmg, AgentBar-<version>.zip and both .sha256 files
 make install   # the same build, placed in /Applications
 ```
 
-Both call a script rather than doing the work in the recipe, because
-`.github/workflows/release.yml` calls the same script: an artifact a contributor
-can reproduce locally is the only thing that makes an unsigned download checkable
-at all.
+Both use `scripts/build-release.sh`. The tag workflow runs `make release`,
+which passes `--dmg` to also create a compressed, read-only disk image with
+`hdiutil`. The volume contains the same app as the ZIP and a link to
+`/Applications` for drag-and-drop installation. The name `AgentBar.dmg` stays
+constant so GitHub’s latest-release URL works across versions. Local source
+installs skip disk image creation.
+
+Before publishing the draft, download all four assets and run
+`shasum -a 256 -c AgentBar.dmg.sha256` and the equivalent check for the ZIP.
+Verify the image with `hdiutil verify AgentBar.dmg`. Mount it read-only, check
+the Applications link, and copy the app to a temporary directory. Compare it
+with the unzipped app and verify both using `codesign --verify --strict --deep`.
+Check both executables with `lipo -archs` and the version in `Contents/Info.plist`.
+Eject the image. After publication check the README download links.
 
 `scripts/build-release.sh` runs `make verify-bundle CONFIGURATION=Release` first.
 That check had only ever certified Debug — the `CONFIGURATION` variable exists so
@@ -333,12 +343,10 @@ forks and extended attributes that `zip` discards.
 > | `ditto -c -k --keepParent` | **`a sealed resource is missing or invalid`** |
 > | `ditto -c -k --sequesterRsrc --keepParent` | valid |
 >
-> Recipients use `unzip` or Finder, not `ditto -x -k`. The flag is what makes the
-> instruction in the README and the release notes actually work; without it, the
-> first thing a downloader would meet is a bundle macOS calls damaged.
+> This keeps the signature intact for recipients using `unzip` or Finder.
 
 The Release product is a **universal binary** (`x86_64 arm64`, both the app and
-the helper) — 18 MB installed, 6.5 MB compressed.
+the helper).
 
 **The tag and the version must agree.** `build-release.sh` compares
 `GITHUB_REF_NAME` against `MARKETING_VERSION` and refuses to package a
@@ -390,7 +398,10 @@ applied by whatever downloads a file, never by the build. So:
   attribute lands on **16 paths** — the bundle root, `Contents`, both
   executables, `_CodeSignature`, every resource.
 
-Which is why the documented removal is recursive:
+The [installation guide](../../README.md#install-from-the-dmg) follows
+[Apple’s per-app approval procedure](https://support.apple.com/en-us/102445).
+For the earlier ZIP experiment, the following command cleared the attribute
+recursively on the installed copy.
 
 ```bash
 xattr -d -r com.apple.quarantine /Applications/AgentBar.app
@@ -404,8 +415,7 @@ sounds like it should not be safe.
 > **`-r` is not universal.** `/usr/bin/xattr` on macOS 27 supports it. A
 > `pip`-installed `xattr` earlier in `PATH` does not, and fails with `option -r
 > not recognized` — which looks like the command being wrong rather than the
-> binary being the wrong one. The README says so, because this happened on the
-> development machine.
+> binary being the wrong one.
 
 ### Versioning
 
@@ -428,7 +438,7 @@ saying so is more useful than the code looking finished.
 
 ## Two things a clean checkout cannot rebuild
 
-**The four notification sounds.** The `.aiff` files are committed, so a build is
+**The bundled notification sounds.** The `.aiff` files are committed, so a build is
 reproducible; what is not in the repository is what they were authored from.
 `scripts/make-sounds.py` converts rather than synthesises, and it defaults to
 `.scratch/audio-pack`, which is local-only and never committed

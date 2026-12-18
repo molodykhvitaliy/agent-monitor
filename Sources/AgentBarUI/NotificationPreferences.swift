@@ -152,8 +152,22 @@ nonisolated public struct FocusApplication: Sendable, Hashable, Identifiable {
 ///
 /// A flat value rather than a live object: the window edits a copy and hands the
 /// whole thing back, so there is one write path and no half-applied state.
+nonisolated public struct QuotaAlertCell: Sendable, Hashable {
+    public var isEnabled: Bool
+    public var soundID: String
+    public let problem: String?
+
+    public init(isEnabled: Bool, soundID: String, problem: String?) {
+        self.isEnabled = isEnabled
+        self.soundID = soundID
+        self.problem = problem
+    }
+}
+
 nonisolated public struct NotificationPreferences: Sendable, Hashable {
     public var isEnabled: Bool
+    public var quotaRules = QuotaAlertRules()
+    public var quotaCells: [QuotaAlertKind: QuotaAlertCell] = [:]
     public var cells: [NotificationCell]
     public var quietHoursEnabled: Bool
     /// Minutes from local midnight.
@@ -297,6 +311,8 @@ public protocol SettingsServices: AnyObject {
     /// did: this is the one surface whose purpose is proving delivery, so it
     /// must never claim to have sent what it did not.
     func sendTestNotifications(for provider: Provider) async -> TestNotificationResult
+
+    func testQuota(_ kind: QuotaAlertKind) async -> TestNotificationResult
 
     var launchAtLogin: LaunchAtLogin { get }
 

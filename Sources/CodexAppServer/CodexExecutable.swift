@@ -105,9 +105,7 @@ public struct CodexExecutable: Sendable, Hashable {
 /// and refusing to try below it would break users on a Codex that works while
 /// buying nothing: whether the account methods exist is a question the server
 /// answers exactly, in one round trip, by rejecting a method it does not
-/// implement. So the version is a diagnostic and a cache key — the reading that
-/// says "this build of Codex has no account API" is remembered against it, and
-/// forgotten the moment the user updates.
+/// implement. A reported version change can invalidate comparison across readings.
 public struct CodexVersion: Sendable, Hashable, CustomStringConvertible {
     public let raw: String
 

@@ -1,3 +1,4 @@
+import AgentBarCore
 import Foundation
 import Testing
 
@@ -23,6 +24,7 @@ struct RateLimitMappingTests {
         #expect(windows.count == 1)
         let window = try #require(windows.first)
         #expect(window.limitId == "codex")
+        #expect(window.identity == .init(bucket: .mapped("codex"), role: .primary))
         // Null in every reading taken so far, which is the whole reason the
         // label falls back to the window's length.
         #expect(window.limitName == nil)
@@ -56,6 +58,9 @@ struct RateLimitMappingTests {
         // limitId so the list does not reshuffle between refreshes.
         #expect(windows.map(\.limitId) == ["agent", "agent", "codex", "shipped-in-a-later-codex"])
         #expect(windows.map(\.fractionUsed) == [0.05, 0.99, 0.12, 0.03])
+        #expect(
+            windows.map(\.bucketKey) == ["agent", "agent", "codex", "shipped-in-a-later-codex"])
+        #expect(windows.map(\.role) == [.primary, .secondary, .primary, .primary])
         // The one bucket that named itself keeps its name verbatim.
         #expect(windows[2].limitName == "Codex")
     }
@@ -87,7 +92,11 @@ struct RateLimitMappingTests {
                 == .unrecognised("something_nobody_has_shipped_yet"))
         let topLevelFields = Mirror(reflecting: response).children.compactMap(\.label)
         #expect(
-            topLevelFields == ["rateLimitResetCredits", "rateLimits", "rateLimitsByLimitId"],
+            topLevelFields
+                == [
+                    "ordinaryUsageAllowed", "rateLimitResetCredits", "rateLimits",
+                    "rateLimitsByLimitId",
+                ],
             "account identity and backend-owned upsell content must not be decoded")
         let described = String(describing: response)
         #expect(!described.contains("acct_must_not_survive_decoding"))
@@ -97,6 +106,75 @@ struct RateLimitMappingTests {
         let windows = RateLimitMapping.windows(from: response)
         #expect(windows.map(\.limitId) == ["codex"])
         #expect(windows.first?.fractionUsed == 0.41)
+    }
+
+    @Test(
+        "Included usage keeps true, false and unknown distinct",
+        arguments: [("", nil as Bool?), ("null", nil), ("true", true), ("false", false)])
+    func decodesIncludedUsage(value: String, expected: Bool?) throws {
+        let field = value.isEmpty ? "" : #","ordinaryUsageAllowed":\#(value)"#
+        let payload = #"{"rateLimits":{}\#(field)}"#
+        let response = try JSONDecoder().decode(
+            GetAccountRateLimitsResponse.self, from: Data(payload.utf8))
+        #expect(response.ordinaryUsageAllowed == expected)
+    }
+
+    @Test("Only matching windows with compatible metadata are comparable")
+    func comparesSemanticIdentity() throws {
+        let windows = try Self.windows("rate-limits-many-buckets")
+        let earlier = reading(windows)
+        let reordered = reading(Array(windows.reversed()))
+        #expect(reordered.comparableWindows(to: earlier).count == 4)
+
+        let bucket = try #require(windows.first)
+        let changedReset = QuotaWindow(
+            limitId: bucket.limitId, bucketKey: bucket.bucketKey, role: bucket.role,
+            windowDuration: bucket.windowDuration, fractionUsed: 0.1, resetsAt: .distantFuture)
+        #expect(reading([changedReset]).comparableWindows(to: earlier).count == 1)
+        #expect(reading([changedReset, changedReset]).comparableWindows(to: earlier).isEmpty)
+
+        let missing = reading(Array(windows.dropFirst()))
+        #expect(earlier.comparableWindows(to: missing).count == 3)
+        let withoutDuration = QuotaWindow(
+            limitId: bucket.limitId, bucketKey: bucket.bucketKey, role: bucket.role,
+            fractionUsed: 0.1)
+        #expect(reading([withoutDuration]).comparableWindows(to: earlier).isEmpty)
+    }
+
+    @Test("A map key can identify a bucket, while conflicts and unknown roles cannot")
+    func recognizesOnlyKnownBuckets() {
+        let duration = Duration.seconds(3600)
+        let map = QuotaWindow(bucketKey: "codex", role: .primary, windowDuration: duration)
+        #expect(map.identity == .init(bucket: .mapped("codex"), role: .primary))
+        let conflict = QuotaWindow(
+            limitId: "other", bucketKey: "codex", role: .primary, windowDuration: duration)
+        #expect(conflict.identity == nil)
+        #expect(QuotaWindow(bucketKey: "codex").identity == nil)
+        #expect(QuotaWindow(role: .primary).identity == nil)
+        #expect(QuotaWindow(bucketKey: " ", role: .primary).identity == nil)
+        let legacy = QuotaWindow(limitId: "codex", role: .primary, windowDuration: duration)
+        #expect(legacy.identity == .init(bucket: .legacy("codex"), role: .primary))
+        #expect(reading([map]).comparableWindows(to: reading([legacy])).isEmpty)
+    }
+
+    @Test("Normalization for display cannot turn conflicting wire IDs into a match")
+    func comparesRawWireIDs() throws {
+        let payload = #"""
+            {"rateLimits":{},"rateLimitsByLimitId":{
+            "codex":{"limitId":" codex ","primary":{"usedPercent":20,"windowDurationMins":300}}}}
+            """#
+        let response = try JSONDecoder().decode(
+            GetAccountRateLimitsResponse.self, from: Data(payload.utf8))
+        let window = try #require(RateLimitMapping.windows(from: response).first)
+        #expect(window.limitId == " codex ")
+        #expect(window.bucketKey == "codex")
+        #expect(window.identity == nil)
+    }
+
+    private func reading(_ windows: [QuotaWindow]) -> QuotaReading {
+        QuotaReading(
+            windows: windows, takenAt: Date(timeIntervalSince1970: 0),
+            observedAt: .origin, ordinaryUsageAllowed: nil)
     }
 
     @Test("A credit list keeps what it can read and drops the rest")
@@ -164,7 +242,7 @@ struct RateLimitMappingTests {
         #expect(windows.allSatisfy { $0.resetsAt == nil })
         #expect(windows.allSatisfy { $0.windowDuration == nil })
         // A name of nothing but spaces is not a name.
-        #expect(windows.allSatisfy { $0.limitName == nil && $0.limitId == nil })
+        #expect(windows.allSatisfy { $0.limitName == nil && $0.identity == nil })
     }
 
     /// A row with neither a percentage nor a reset would occupy space to say

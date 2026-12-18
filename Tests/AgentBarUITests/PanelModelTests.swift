@@ -16,6 +16,23 @@ struct PanelModelTests {
     }
 
     /// `report(for:)` is disk I/O and must never run on a timer.
+    @Test("The setup card is dismissible only when another panel surface is available")
+    func requiredSetupDisablesDisclosure() async {
+        let services = StubServices()
+        services.storedStatuses = [UIFixture.status(.codex, .notConnected)]
+        let model = PanelModel(services: services)
+        await model.refreshIntegrations()
+        #expect(model.content == .onboarding)
+        #expect(!model.canToggleIntegrationCard)
+        services.storedSnapshot = UIFixture.snapshot([UIFixture.session()])
+        await model.refreshSnapshot()
+        model.showsIntegrationCard = true
+        #expect(model.content == .onboarding)
+        #expect(model.canToggleIntegrationCard)
+        model.showsIntegrationCard = false
+        #expect(model.content == .sessions)
+    }
+
     @Test("A snapshot refresh does not touch the disk")
     func snapshotRefreshIsCheap() async {
         let services = StubServices()
@@ -187,18 +204,18 @@ struct PanelModelTests {
     /// request is for the *next* one and lands seconds later, while the display
     /// is of the last one to have landed. Anything else would make the open
     /// panel wait on a child process once a second.
-    @Test("Watching asks for a fresh reading and shows the one already there")
-    func watchUsageAsksAndShows() async {
+    @Test("Opening asks for a fresh reading and shows the one already there")
+    func openingUsageAsksAndShows() async {
         let services = StubServices()
         services.storedWindows = [
             UsageWindow(provider: .codex, name: "Weekly", fractionUsed: 0.5, resetsAt: nil)
         ]
         let model = PanelModel(services: services)
 
-        await model.watchUsage()
+        await model.usagePanelOpened()
 
         #expect(services.usageRefreshRequests == 1)
-        #expect(model.usage.map(\.displayName) == ["Weekly"])
+        #expect(model.usage?.windows.map(\.displayName) == ["Weekly"])
     }
 
     /// Reading alone must not ask. Every install action and every integration
@@ -216,68 +233,24 @@ struct PanelModelTests {
 
         #expect(services.usageRefreshRequests == 0)
     }
-}
 
-/// What the open panel's one-second clock decides.
-///
-/// The panel does not close by itself — `hidesOnDeactivate` is false and it is
-/// never key on the mouse path, so switching apps or Spaces leaves it up, which
-/// was verified against the running app. Without a bound, "ask while the user
-/// is watching" is a child process a minute for as long as a forgotten panel
-/// stays on screen.
-@MainActor
-@Suite("Open-panel tick")
-struct OpenPanelTickTests {
-
-    @Test("A panel just opened is being watched")
-    func watchesAtFirst() {
-        #expect(MenuBarController.tick(isVisible: true, openFor: .zero) == .watch)
-        #expect(MenuBarController.tick(isVisible: true, openFor: .seconds(60)) == .watch)
-    }
-
-    @Test("A panel left open stops asking, and goes on showing")
-    func stopsEventually() {
+    @Test("The visible clock updates elapsed reset text without a new observation")
+    func updatesCachedResetMetadata() async {
+        let services = StubServices()
+        let start = Date(timeIntervalSince1970: 1_787_000_000)
+        services.storedWindows = [
+            UsageWindow(
+                provider: .codex, name: "Weekly", fractionUsed: 0.5,
+                resetsAt: start.addingTimeInterval(30))
+        ]
+        let model = PanelModel(services: services)
+        await model.refreshUsage(at: start)
+        let reading = model.usage
+        #expect(reading?.windows.first?.meta(now: model.usageDisplayTime) == "50% · resets in 30s")
+        await model.refreshUsage(at: start.addingTimeInterval(31))
+        #expect(model.usage == reading)
         #expect(
-            MenuBarController.tick(isVisible: true, openFor: MenuBarController.watchingWindow)
-                == .show)
-        #expect(MenuBarController.tick(isVisible: true, openFor: .seconds(60 * 60)) == .show)
-        #expect(MenuBarController.tick(isVisible: true, openFor: .seconds(24 * 60 * 60)) == .show)
-    }
-
-    /// The one the previous version could not answer: a panel taken off screen
-    /// by something that did not go through a dismissal path — `NSApp.hide` is
-    /// the one this app itself reaches for. Controller state would still say
-    /// "open", and the watching leg would go on spawning a child a minute with
-    /// nothing on screen.
-    @Test("A panel that is not on screen is not being watched, whatever the clock says")
-    func retiresWhenNotVisible() {
-        #expect(MenuBarController.tick(isVisible: false, openFor: .zero) == .retire)
-        #expect(MenuBarController.tick(isVisible: false, openFor: .seconds(60)) == .retire)
-        // And with no opening time recorded at all, which is what every
-        // dismissal path leaves behind.
-        #expect(MenuBarController.tick(isVisible: true, openFor: nil) == .retire)
-    }
-
-    /// A clock that ran backwards must not mean "watch for ever". It cannot
-    /// come from `ContinuousClock`, which is exactly why the guard is here
-    /// rather than trusted to be unreachable.
-    @Test("Negative elapsed time stops the watching rather than restarting it")
-    func negativeElapsed() {
-        #expect(MenuBarController.tick(isVisible: true, openFor: .seconds(-1)) == .show)
-        #expect(MenuBarController.tick(isVisible: true, openFor: .seconds(-60 * 60)) == .show)
-    }
-
-    /// The bound only means something if it is comfortably longer than the gap
-    /// it governs — a window shorter than a few gaps would ask once or twice and
-    /// read as broken — and short enough that a forgotten panel costs nothing.
-    ///
-    /// The gap is `QuotaSettings.watchingSpacing`, 60 seconds, which
-    /// `AgentBarUI` cannot name: it may import only `AgentBarCore`, and that
-    /// constant lives in `CodexAppServer`. `QuotaCadenceTests.spacingIsAMinute`
-    /// pins the other end of this sentence.
-    @Test("The window is worth several readings and far shorter than a day")
-    func windowIsSane() {
-        #expect(MenuBarController.watchingWindow >= .seconds(3 * 60))
-        #expect(MenuBarController.watchingWindow <= .seconds(15 * 60))
+            reading?.windows.first?.meta(now: model.usageDisplayTime) == "50% · reset time passed")
+        #expect(services.usageRefreshRequests == 0)
     }
 }

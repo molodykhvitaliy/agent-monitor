@@ -36,9 +36,6 @@ struct EventDecodingTests {
         #expect(event.sessionId == Self.session)
         #expect(event.cwd.path(percentEncoded: false) == "/Users/dev/projects/probe")
         #expect(event.project.name == "probe")
-        // The one thing Codex gives that Claude Code cannot: `model` arrives on
-        // every event, where Claude Code carries it only on `SessionStart` — an
-        // event that takes no `http` handler.
         #expect(event.model == "gpt-5.1-codex-max")
         #expect(event.agent == .main)
         #expect(event.timestamp == Self.receivedAt)
@@ -268,14 +265,38 @@ struct CodexLifecycleDecodingTests {
         #expect(stop.agent.subagentId == AgentID("agent_5d3f9b71"))
     }
 
+    @Test("A child has its own turn within the parent's session, including its tool pair")
+    func distinguishesChildTurn() throws {
+        let decoder = CodexEventDecoder()
+        let events = try Fixtures.session("session-with-subagent").map { payload in
+            let decoded = try decoder.decode(payload, in: Self.context())
+            try #require(decoded.count == 1)
+            return try #require(decoded.first)
+        }
+        try #require(events.count == 11)
+        let parentTurn = try #require(events[1].turnId)
+        let childTurn = try #require(events[4].turnId)
+        #expect(childTurn != parentTurn)
+        #expect(events[4].agent.subagentId != nil)
+        #expect(events[0].turnId == nil)
+        for (index, event) in events.enumerated() {
+            let child = [4, 6, 7, 8].contains(index)
+            #expect(event.sessionId == EventDecodingTests.session)
+            #expect(event.agent == (child ? events[4].agent : .main))
+            if index > 0 {
+                #expect(event.turnId == (child ? childTurn : parentTurn))
+            }
+        }
+    }
+
     @Test("A turn ends, and a session ends")
     func decodesTerminals() throws {
         #expect(try Self.single("stop").kind == .turnFinished)
         let end = try Self.single("session-end")
         #expect(end.kind == .sessionEnded)
-        // No `turn_id` and no `permission_mode` on this event, and reading it
-        // must not depend on either.
+        // A terminal hook can arrive without any active turn or model.
         #expect(end.turnId == nil)
+        #expect(end.model == nil)
     }
 
     @Test("An event AgentBar does not act on decodes to nothing at all")

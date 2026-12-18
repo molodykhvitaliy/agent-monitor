@@ -24,21 +24,11 @@ public protocol PanelServices: AnyObject {
     func perform(
         _ action: IntegrationAction, for provider: Provider
     ) async -> IntegrationActionResult
-    /// Subscription usage windows, as the provider last reported them.
-    ///
-    /// A property read behind an actor hop and **never** a fetch, which is why
-    /// the panel can ask for it on its open clock: whoever implements this
-    /// refreshes on a schedule of their own. Empty is not an error and gets no
-    /// error styling.
-    func usageWindows() async -> [UsageWindow]
+    /// Reads the cached presentation state without starting an exchange.
+    func usageReport() async -> UsageReport?
 
-    /// Says that the user is looking at the panel, so whoever owns the reading
-    /// can decide whether to take a fresh one.
-    ///
-    /// A *request*, not a fetch: it returns immediately and never waits for a
-    /// reading, because the panel's clock runs once a second and a reading costs
-    /// a child process. Throttling is the implementer's to do — the panel knows
-    /// that somebody is watching and nothing about what that is worth.
+    /// Gives the service one refresh request when the panel opens, without
+    /// waiting for the result.
     func requestUsageRefresh()
 
     /// The Caffeine indicator's state.
@@ -56,7 +46,7 @@ public protocol PanelServices: AnyObject {
 }
 
 extension PanelServices {
-    public func usageWindows() async -> [UsageWindow] { [] }
+    public func usageReport() async -> UsageReport? { nil }
     /// A panel with no quota behind it has nothing to ask for.
     public func requestUsageRefresh() {}
 }
@@ -71,7 +61,10 @@ extension PanelServices {
 public final class PanelModel {
     public private(set) var snapshot: StoreSnapshot
     public private(set) var integrations: [IntegrationStatus] = []
-    public private(set) var usage: [UsageWindow] = []
+    public private(set) var usage: UsageReport?
+    public private(set) var usageDisplayTime = Date()
+    @ObservationIgnored private var usageReadID: UInt64 = 0
+    @ObservationIgnored private var usageMetadata: [String?] = []
     /// What the last action on a provider's row left behind, shown as a
     /// transient second line until the next refresh replaces it.
     public private(set) var actionResults: [Provider: IntegrationActionResult] = [:]
@@ -81,17 +74,9 @@ public final class PanelModel {
     /// Set when the footer status is pressed: the card in place of the list,
     /// reachable at any time and not only on first run.
     public var showsIntegrationCard = false
-    /// Whether the panel is actually on screen.
-    ///
-    /// Read by the two repeating indicators in the panel so neither runs behind
-    /// a dismissal. A `Bool` that changes twice per open — nothing here is on a
-    /// clock.
-    ///
-    /// **The setter is internal, deliberately.** The only thing that may set it
-    /// is the thing that shows and hides the window, and that lives in this
-    /// module. A public setter would be a settable mirror of window state, and a
-    /// client that desynchronised it would leave both cycles running behind a
-    /// dismissed panel — precisely what the property exists to prevent.
+    /// Actual surface visibility, owned by the native window controller.
+    /// Occlusion, Space and display-sleep events gate the visual clock and
+    /// bounded transitions without stopping watchdog or power maintenance.
     public internal(set) var isOnScreen = false
 
     @ObservationIgnored private let services: any PanelServices
@@ -104,8 +89,13 @@ public final class PanelModel {
     /// The list, *All quiet*, or the onboarding card — unless the user asked for
     /// the card, which overrides everything because they asked.
     public var content: PanelContent {
-        guard !showsIntegrationCard else { return .onboarding }
-        return PanelContent.decide(snapshot: snapshot, integrations: integrations)
+        showsIntegrationCard ? .onboarding : defaultContent
+    }
+
+    var canToggleIntegrationCard: Bool { defaultContent != .onboarding }
+
+    private var defaultContent: PanelContent {
+        PanelContent.decide(snapshot: snapshot, integrations: integrations)
     }
 
     public var footer: FooterStatus { FooterStatus.summarise(integrations) }
@@ -188,27 +178,22 @@ public final class PanelModel {
         await refreshUsage()
     }
 
-    /// Re-reads the usage windows alone.
-    ///
-    /// Separate from `refreshIntegrations` because it costs an actor hop rather
-    /// than a disk read, so the open panel can run it on its one-second clock —
-    /// otherwise a refresh landing while the panel is open would not appear
-    /// until it was closed and opened again.
-    /// No guard here, unlike `refreshSnapshot`: `[UsageWindow]` is `Equatable`
-    /// and Observation suppresses an equal assignment by itself, so the windows
-    /// this re-reads on the open panel's one-second clock publish only when they
-    /// actually move — which is at most once every ten minutes.
-    public func refreshUsage() async {
-        usage = await services.usageWindows()
+    /// An actor hop on the existing visible clock keeps the cached data and
+    /// freshness on screen in sync with completed observations.
+    public func refreshUsage(at time: Date = Date()) async {
+        usageReadID &+= 1
+        let id = usageReadID
+        let report = await services.usageReport()
+        guard id == usageReadID else { return }
+        let metadata = report?.windows.map { $0.meta(now: time) } ?? []
+        if metadata != usageMetadata {
+            usageMetadata = metadata
+            usageDisplayTime = time
+        }
+        if report != usage { usage = report }
     }
 
-    /// Asks for a fresh reading and then shows whatever is there now.
-    ///
-    /// The two halves are deliberately not the same reading: the request is for
-    /// the *next* one and lands seconds later, while the display is of the last
-    /// one to have landed. Anything else would make the open panel wait on a
-    /// child process once a second.
-    public func watchUsage() async {
+    public func usagePanelOpened() async {
         services.requestUsageRefresh()
         await refreshUsage()
     }
@@ -246,7 +231,7 @@ public final class PanelModel {
 
 extension StoreSnapshot {
     /// A reading of nothing, for the moment before the first refresh lands.
-    public static var empty: StoreSnapshot {
+    nonisolated public static var empty: StoreSnapshot {
         StoreSnapshot(takenAt: .distantPast, projects: [])
     }
 }

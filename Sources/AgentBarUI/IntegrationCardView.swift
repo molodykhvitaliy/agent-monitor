@@ -30,7 +30,7 @@ public struct IntegrationCardView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(String(localized: "Get Started", comment: "Onboarding card title"))
                 .font(DesignTokens.Text.rowTitle)
-                .foregroundStyle(ColorToken.ink900.color)
+                .foregroundStyle(ColorToken.panelInk.color)
             // "both" would be wrong the moment the number of integrations is not
             // two — and it is one today.
             Text(
@@ -39,14 +39,14 @@ public struct IntegrationCardView: View {
                     comment: "Onboarding card subtitle")
             )
             .font(DesignTokens.Text.caption)
-            .foregroundStyle(accessibility.secondaryInk.color)
+            .foregroundStyle(accessibility.panelSecondary.color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, DesignTokens.Space.small)
 
             ForEach(Array(integrations.enumerated()), id: \.element.id) { index, integration in
                 if index > 0 {
                     Rectangle()
-                        .fill(ColorToken.divider.color)
+                        .fill(accessibility.panelLine.color)
                         .frame(height: accessibility.hairlineWidth)
                 }
                 row(for: integration)
@@ -63,7 +63,7 @@ public struct IntegrationCardView: View {
             .font(DesignTokens.Text.caption)
             // 1.5 line height at 11 pt, which is what the footnote is set at.
             .lineSpacing(3.5)
-            .foregroundStyle(ColorToken.ink400.color)
+            .foregroundStyle(accessibility.panelSecondary.color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, DesignTokens.Space.medium)
         }
@@ -75,18 +75,18 @@ public struct IntegrationCardView: View {
     private func row(for integration: IntegrationStatus) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.tiny) {
             HStack(alignment: .top, spacing: DesignTokens.Row.badgeGap) {
-                ProviderBadge(provider: integration.provider)
+                ProviderBadge(provider: integration.provider, panelStyle: true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(integration.provider.displayName)
                         .font(DesignTokens.Text.rowTitle)
-                        .foregroundStyle(ColorToken.ink900.color)
+                        .foregroundStyle(ColorToken.panelInk.color)
                     statusLine(for: integration)
                     // A drift's, or an error's, own finished English sentence.
                     // The card renders it and formats nothing itself.
                     if let detail = integration.detail {
                         Text(detail)
                             .font(DesignTokens.Text.caption)
-                            .foregroundStyle(accessibility.secondaryInk.color)
+                            .foregroundStyle(accessibility.panelSecondary.color)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let result = resultLine(integration.provider) {
@@ -94,7 +94,8 @@ public struct IntegrationCardView: View {
                             .font(DesignTokens.Text.caption)
                             .foregroundStyle(
                                 result.isFault
-                                    ? ColorToken.stateFailed.color : ColorToken.ink400.color
+                                    ? ColorToken.stateFailed.color
+                                    : accessibility.panelSecondary.color
                             )
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -112,7 +113,7 @@ public struct IntegrationCardView: View {
                     Text(note).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(DesignTokens.Text.caption)
-                .foregroundStyle(ColorToken.ink400.color)
+                .foregroundStyle(accessibility.panelSecondary.color)
             }
             if !integration.coexistence.isEmpty {
                 CoexistenceLine(summary: integration.coexistence)
@@ -133,7 +134,7 @@ public struct IntegrationCardView: View {
                 .font(DesignTokens.Text.caption)
                 .foregroundStyle(
                     integration.condition.indicator?.color.color
-                        ?? accessibility.secondaryInk.color)
+                        ?? accessibility.panelSecondary.color)
         }
     }
 
@@ -147,7 +148,7 @@ public struct IntegrationCardView: View {
                 .font(DesignTokens.Text.buttonLabel)
                 .lineLimit(1)
                 .foregroundStyle(
-                    action.isProminent ? ColorToken.onAccent.color : ColorToken.ink900.color
+                    action.isProminent ? ColorToken.onAccent.color : ColorToken.panelInk.color
                 )
                 .padding(.vertical, DesignTokens.Card.buttonVerticalPadding)
                 .padding(.horizontal, DesignTokens.Card.buttonHorizontalPadding)
@@ -168,6 +169,7 @@ public struct IntegrationCardView: View {
 /// doubled notification or a competing power assertion before the user files it
 /// as a bug.
 struct CoexistenceLine: View {
+    @Environment(\.accessibilityPreferences) private var accessibility
     let summary: CoexistenceSummary
     @State private var expanded = false
 
@@ -182,7 +184,7 @@ struct CoexistenceLine: View {
                         comment: "Foreign hooks sharing the same events")
                 )
                 .font(DesignTokens.Text.caption)
-                .foregroundStyle(ColorToken.ink400.color)
+                .foregroundStyle(accessibility.panelSecondary.color)
                 .fixedSize(horizontal: false, vertical: true)
                 .contentShape(Rectangle())
             }
@@ -191,7 +193,7 @@ struct CoexistenceLine: View {
                 ForEach(summary.entries, id: \.self) { entry in
                     Text(entry)
                         .font(DesignTokens.Text.mono)
-                        .foregroundStyle(ColorToken.ink400.color)
+                        .foregroundStyle(accessibility.panelSecondary.color)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

@@ -18,6 +18,7 @@ import SwiftUI
 public struct FooterView: View {
     private let status: FooterStatus
     private let caffeine: CaffeineIndicator
+    private let canToggleCard: Bool
     private let showsCard: Bool
     private let onStatus: () -> Void
     private let onCaffeine: () -> Void
@@ -30,6 +31,7 @@ public struct FooterView: View {
         status: FooterStatus,
         caffeine: CaffeineIndicator,
         showsCard: Bool,
+        canToggleCard: Bool = true,
         onStatus: @escaping () -> Void,
         onCaffeine: @escaping () -> Void,
         onSettings: @escaping () -> Void,
@@ -37,6 +39,7 @@ public struct FooterView: View {
     ) {
         self.status = status
         self.caffeine = caffeine
+        self.canToggleCard = canToggleCard
         self.showsCard = showsCard
         self.onStatus = onStatus
         self.onCaffeine = onCaffeine
@@ -47,7 +50,7 @@ public struct FooterView: View {
     public var body: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(ColorToken.divider.color)
+                .fill(accessibility.panelLine.color)
                 .frame(height: accessibility.hairlineWidth)
             HStack(spacing: DesignTokens.Footer.buttonSpacing) {
                 statusButton
@@ -63,7 +66,9 @@ public struct FooterView: View {
                     action: onQuit)
             }
             .padding(.vertical, DesignTokens.Footer.verticalPadding)
-            .padding(.horizontal, DesignTokens.Footer.horizontalPadding)
+            .padding(.leading, 17)
+            .padding(.trailing, 11)
+            .background(ColorToken.panelGroup.color)
         }
     }
 
@@ -77,23 +82,28 @@ public struct FooterView: View {
                 StateShapeView(
                     kind: status.shape,
                     size: StateShapeView.footerSize(for: status.shape),
-                    color: status.color.color
+                    color: (status.color == .connected
+                        ? ColorToken.panelConnected : status.shape.panelAccent).color
                 )
                 .frame(
                     width: DesignTokens.Footer.indicatorSize,
                     height: DesignTokens.Footer.indicatorSize)
                 Text(status.text)
                     .font(DesignTokens.Text.caption)
-                    .foregroundStyle(accessibility.secondaryInk.color)
+                    .foregroundStyle(accessibility.panelSecondary.color)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(!canToggleCard)
         .accessibilityLabel(status.text)
-        .accessibilityHint(
-            showsCard
-                ? String(localized: "Close the integration status", comment: "Footer button hint")
-                : String(localized: "Show the integration status", comment: "Footer button hint"))
+        .accessibilityHint(canToggleCard ? statusHint : "")
+    }
+
+    private var statusHint: String {
+        showsCard
+            ? String(localized: "Close the integration status", comment: "Footer button hint")
+            : String(localized: "Show the integration status", comment: "Footer button hint")
     }
 
     /// The Caffeine indicator, and the switch that turns it off and on.
@@ -106,7 +116,10 @@ public struct FooterView: View {
             Image(systemName: caffeine.symbolName)
                 .font(.system(size: 12))
                 .foregroundStyle(
-                    caffeine.tint?.color ?? accessibility.secondaryInk.color
+                    (caffeine.tint == .connected
+                        ? ColorToken.panelConnected
+                        : caffeine.tint == .stateFailed
+                            ? .panelFailed : accessibility.panelSecondary).color
                 )
                 .frame(
                     width: DesignTokens.Footer.buttonSize,
@@ -133,7 +146,7 @@ public struct FooterView: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 12))
-                .foregroundStyle(accessibility.secondaryInk.color)
+                .foregroundStyle(accessibility.panelSecondary.color)
                 .frame(
                     width: DesignTokens.Footer.buttonSize,
                     height: DesignTokens.Footer.buttonSize

@@ -150,6 +150,12 @@ fires again on resume, clear, compact and fork, and compaction happens mid-turn
 no "resumed" event. Recovery happens on the next `PreToolUse`, `PostToolUse` or
 `UserPromptSubmit`. Do not wait for a dedicated signal that does not exist.
 
+A prompt with a new, identified main-thread turn can arrive without a prior
+`Stop` or tool completion. The store drops open main-thread calls that have
+a different known turn ID so they cannot reappear in the row or extend the
+watchdog timeout. Same-turn calls, calls with no turn ID and subagent calls
+remain open. A prompt alone never synthesizes a turn finish or a decision.
+
 **Watchdog is mandatory.** A session that goes quiet becomes `unknown`, never a
 permanent `working`. It must survive agent process death, helper failure,
 machine sleep/wake, and sessions that never emit `SessionEnd`. Caffeine
@@ -656,8 +662,8 @@ reading and `SessionStore` owns no timer, so nothing re-reads it by itself.
 | Signal | Carries | Latency |
 |---|---|---|
 | `StateChangeSink`, from `EventIngestHandler` | every move an applied event caused | immediate, coalesced over 150 ms |
-| Timer, panel open, 1 s | `sweep()`, then `snapshot()` — the durations ticking | 1 s |
-| Timer, panel closed, 45 s | `sweep()` then `snapshot()` | up to a minute |
+| Timer, panel actually visible and displays awake, 1 s | `sweep()`, then `snapshot()` — the durations ticking | 1 s |
+| Timer, panel closed, fully obscured, off the active Space or displays asleep, 45 s | `sweep()` then `snapshot()` | up to a minute |
 
 Push is not an optimisation. Without it a waiting agent — the one signal the
 product exists for — would sit unannounced behind the closed-panel poll. The
@@ -669,14 +675,21 @@ boundary that applied the event.
 The status item is redrawn only when `mostUrgentState` or `waitingSessionCount`
 actually moved. Everything else a snapshot changes is the panel's business.
 
-**One timer for the glyph, and it sleeps at rest.** Waiting pulses at 8 fps from
-a cached frame array; Idle, Failed, Unknown and Working are single cached images.
-`StatusItemController` invalidates the timer whenever the aggregate state has
-nothing to animate, and never starts one under Reduce Motion — which it learns
-through `AccessibilityPreferences`, the app's single observer of the system's
-accessibility settings, rather than by registering for the workspace notification
-a second time. The figure itself is `GlyphFigure`, shared by three renderers so
-the menu bar, the panel header and the notification art cannot drift apart.
+**Static cached glyphs for every state.** Waiting, Idle, Failed, Unknown and
+Working use distinct single cached images. The current motion policy starts no
+glyph cycle, including when Reduce Motion is off. `StatusItemController` avoids
+assigning the same image again. The figure itself is `GlyphFigure`, shared by
+three renderers so the menu bar, the panel header and the notification art cannot
+drift apart. `AccessibilityPreferences` remains the single observer for bounded
+transitions and accessibility styling.
+
+Actual window occlusion, active-Space and display sleep/wake observations select
+the clock cadence; merely ordering a panel front does not prove it is on screen.
+Restoring visibility immediately refreshes state, while push delivery and the
+closed watchdog cadence remain active when visual work pauses. Content-height
+changes coalesce native resizing; clock ticks only re-anchor cached dimensions.
+Native target frames are normalized before comparison to avoid repeated writes
+caused by fractional coordinates and AppKit rounding.
 
 **The first-run flow is a second `PanelController`, not a `PanelContent` case.**
 It is presented once, anchored under a highlighted status item, and it sits
@@ -735,11 +748,26 @@ without a notification centre, an entitlement, or a user who has to click Allow.
 Approval, Waiting and Failed are handed to the presenter on the next main-actor
 turn with no timer; an exact repeat for the same session is suppressed for 1.5
 seconds only after the first was delivered. Finished alone keeps the 1.5-second
-coalescing window, and its identical repeat window remains twenty seconds. Every
+coalescing window, and its identical repeat window remains twenty seconds. Every session
 notification also carries the session id as its notification identifier, so the
 notification centre replaces a session's previous banner rather than stacking a
 second one beside it. The thread identifier is the project, which groups a
 project's notifications together.
+
+Quota notifications use the successful `QuotaService` observation callback. The
+app evaluates validated integer percentages once per reading, independently of
+panel visibility and session activity. The observation identifies its exact
+predecessor and freshness deadline. An interrupted or ambiguous sequence seeds
+a new comparison baseline. Per-window state retains at most eight samples over
+30 minutes and a set of covered threshold values. The policy tracks up to 64
+identities and suppresses ambiguous overflow. Each confirmed renewal rearms that
+window. The feature adds no read trigger, timer, subprocess or on-disk history.
+
+Each quota submission gets its own request ID so macOS can present successive alerts.
+Quota alerts share one provider-wide notification thread and a separate category
+that opens quota settings. A single reading can contribute multiple facts to one
+ordinary notification. Global authorization, quiet hours, frontmost suppression
+and the selected event switches apply. Session queues remain independent.
 
 A newer urgent state also invalidates an older deferred Finished draft for the
 same session. Without that timestamp check, the stale Finished timer could fire
@@ -886,18 +914,16 @@ left, and kills it. Everything about that sentence is load-bearing —
 
 ### The contract is generated, not transcribed
 
-The App Server ships its own protocol schema, and the account methods are **not
-in the prose documentation at all**. So `Sources/CodexAppServer/Generated` is
+The App Server ships its own protocol schema. `Sources/CodexAppServer/Generated` is
 emitted from `schemas/appserver/v2` by `scripts/generate-appserver-models.py`,
 and drift is caught in two places for two different reasons: `make schema-sync`
 compares the checked-in schema against the installed `codex` and needs that
 binary, so it is local; `make check-generated` compares the generated Swift
 against that schema and needs nothing, so CI runs it on every change.
 
-The generator drops exactly one field by policy. `ChatgptAccount.email` is
-declared by the schema and never decoded: AgentBar has no use for the account's
-identity, and a field that is never read is a field a later change cannot log,
-store or leak.
+The generator excludes account and user IDs, email, workspace names and
+unneeded presentation fields such as upsell content. The quota response retains
+the optional `ordinaryUsageAllowed` Boolean for true, false and unknown.
 
 Everything else is faithful, and defensive in three specific ways. Every string
 enum carries an `unrecognised(String)` case, so a plan type nobody has shipped
@@ -922,8 +948,12 @@ cancellation-aware, so the await sits inside a `withTaskCancellationHandler` tha
 ends the transport — without it a cancelled refresh outlives its caller by up to
 the whole budget. And `end()` is idempotent by returning early, which means a
 `start()` after one would spawn a child the next `end()` would decline to kill:
-`start()` claims the transport under the same lock that records the process, and
-refuses if it has already ended.
+`start()` claims the transport under the same lock that records the process and
+refuses if it has already ended. After the exchange, the service awaits child
+exit before releasing its single in-flight slot. The termination handler
+resumes the waiter, and the transport escalates from SIGTERM to SIGKILL after
+two seconds if needed. Restart during shutdown keeps the slot and rejects a
+late response from the previous run.
 
 **Numbers from outside are never multiplied unchecked.** `windowDurationMins` is
 an `Int64` from the backend and the refresh interval is an `Int` from a defaults
@@ -937,51 +967,29 @@ Replies are **routed, not awaited in order**. The server answers out of order an
 interleaves notifications with replies from its first moment, so one pump reads
 the stream and hands each line to whichever call is waiting for that id.
 
-### Version-aware without a version floor
-
-The only floor anybody could name is the version this was verified against, and
-refusing to try below it would break users on a Codex that works. The server
-answers the question exactly, by rejecting a method it does not implement — as
-`-32600` rather than `-32601`, because the envelope fails against a closed enum
-of method names. AgentBar asks, remembers the answer against the version string
-the handshake reported, and forgets it the moment the user updates.
-
 ### When a reading is taken
 
-Four things ask for one, and they cover different failures:
+Launch, the ten-minute background target, a Codex turn ending, panel opening,
+wake and a due reset share one scheduler and one five-minute start-to-start
+minimum. A panel opening makes one request. The open clock reads cached
+presentation state, while background polling continues with the panel closed.
+Executable discovery completes before the attempt's start is recorded. Wake
+uses the recorded sleep edge to recognize a deadline that already ran on
+resume, regardless of which event reached the quota actor first.
+At the default interval the next deadline is 595 seconds after an attempt
+starts, allowing five seconds for scheduling and the normal exchange. The
+timer requests one second of tolerance. The system default can defer a long
+sleep past the freshness cutoff. Late responses still start a new baseline
+when the previous reading has expired. The
+`codex.limitsRefreshMinutes` defaults key still permits intervals from five
+minutes to one day.
 
-| Asks | Because | Spacing |
-|---|---|---|
-| Launch | AgentBar is usually started while agents are already at work | — |
-| A Codex turn ending | that is when the number has just moved | 2 min |
-| The interval | a Codex session in another editor spends quota this process never hears about | 10 min |
-| **The panel being open** | it is the only moment anybody is looking at the answer | 1 min, for 5 min |
-
-The interval is configurable through the `codex.limitsRefreshMinutes` defaults
-key and floored at five minutes. A defaults key rather than a settings control:
-the brief makes restraint an explicit product requirement and enumerates what the
-settings window contains, and a polling interval is not on that list.
-
-Three throttles, because they bound different things. The interval bounds the
-idle case; a two-minute minimum between reads bounds the busy one, where several
-agents finishing inside a minute would otherwise each start their own `codex`;
-and a one-minute minimum bounds the panel, whose own clock ticks once a second.
-The throttle counts **attempts**, not successes, so a Codex that fails every time
-is not re-spawned on every turn completion.
-
-**The panel's leg is bounded in time as well as in spacing.** Nothing closes the
-panel by itself — `hidesOnDeactivate` is false and it is never key on the mouse
-path, so switching apps or Spaces leaves it up — so after five minutes it stops
-asking and goes back to showing whatever the interval brings in. Without that,
-"ask while the user is watching" would be a one-a-minute poll for as long as a
-forgotten window stays on screen, which is a different thing wearing the same
-justification. See
-[ADR-0011](../adr/ADR-0011-limits-are-read-when-someone-is-looking.md).
-
-**A failed refresh leaves the previous reading alone.** A read that failed says
-nothing about the numbers it failed to fetch, and replacing a ten-minute-old
-reading with an empty section would turn a transient hiccup into the interface
-claiming the data does not exist.
+Quotas unavailable from the executable, an unsupported request, an empty
+reply or a failed exchange enter bounded backoff. The first retry uses the
+normal interval and subsequent ones double up to the greater of one hour and
+the configured interval. An advertised reset may request a read through this
+same throttle. An elapsed wall date conveys only that the expected reset time
+has passed. See [ADR-0016](../adr/ADR-0016-quota-observations-share-one-cadence.md).
 
 ### What reaches the panel
 
@@ -996,13 +1004,16 @@ by `limitId`, which is an identifier and reads as one. A name and a length are
 **joined** rather than one replacing the other, because a bucket with a name and
 two windows would otherwise render two identical rows.
 
-The two calls that are not the limits do different jobs. `account/read` is asked
-**only when the limits came back empty**, purely so the log can say why: asking
-first would put a second network round trip in front of every successful refresh
-to produce a line nobody reads when things work. `account/usage/read` is
-implemented, tested, and **never called** — it reports what an account has spent
-rather than what it has left, the design has no surface for it, and AgentBar does
-not make a request whose answer nothing reads.
+Every refresh sends `account/rateLimits/read` with omitted params after the
+handshake. A successful response is timestamped. Cached display keeps the last
+usable reading through failures and empty responses, and reports its freshness
+separately. A fresh observation reaches the consumer once and carries the
+eligible window identities for comparison. Identity combines the metered
+bucket key and primary/secondary slot, with a distinct legacy identity when
+the flat bucket supplies an ID. Duration and plan changes invalidate comparison.
+Missing or ambiguous windows, expired freshness and a detected source change
+start new baselines. This surface cannot detect all account switches, and
+comparison state lives only in memory.
 
 ## Diagnostics and the self-test
 
